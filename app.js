@@ -1,0 +1,1102 @@
+/**
+ * Plán služeb – klientská aplikace pro GitHub Pages (100 % ukládání v localStorage).
+ *
+ * Výpočetní pravidla:
+ * - Ranní (R) / RN: přičítá 1 směnu, a pokud je den víkend/svátek, přičítá 1 víkendovou/sváteční směnu.
+ * - Noční (N) / RN: přičítá 1 směnu a 1 noční; přechod přes půlnoc na další den (včetně 1. dne
+ *   následujícího měsíce) přičítá 1,0 (oba dny víkend/svátek) nebo 0,5 (jeden ze dnů).
+ * - Typ dne se bere výhradně z kalendáře (víkendy + státní svátky ČR + případný ruční přepis dne),
+ *   takže červená nemoc (Ne) nebo žlutá dovolená (D) nikdy nezkresluje výpočet sousední noční směny.
+ */
+
+const STORAGE_KEY = 'smenyprace_v1';
+const SHIFT_CYCLE = ['', 'R', 'N', 'RN', 'D', 'Ne'];
+const ROTATION_8 = ['R', 'R', 'N', 'N', '', '', '', ''];
+
+/**
+ * Výchozí ukázková data (vymyšlená jména – žádná reálná data).
+ */
+function createDemoState() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const monthIndex = now.getMonth();
+
+  const employees = [
+    { id: 'e1', code: '10101', name: 'Nováková Jana', duchod: false, team: 'A' },
+    { id: 'e2', code: '10102', name: 'Svoboda Petr', duchod: false, team: 'A' },
+    { id: 'e3', code: '10201', name: 'Dvořáková Lucie', duchod: false, team: 'B' },
+    { id: 'e4', code: '10202', name: 'Černý Tomáš', duchod: false, team: 'B' },
+    { id: 'e5', code: '10301', name: 'Procházka Marek', duchod: false, team: 'C' },
+    { id: 'e6', code: '10302', name: 'Kučerová Eva', duchod: false, team: 'C' },
+    { id: 'e7', code: '10401', name: 'Veselý Jakub', duchod: false, team: 'D' },
+    { id: 'e8', code: '10402', name: 'Horáková Petra', duchod: true, team: 'D' }
+  ];
+
+  const cal = getMonthCalendar(year, monthIndex);
+  const shifts = {};
+  const teamOffsets = { A: 0, B: 2, C: 4, D: 6 };
+
+  employees.forEach((emp) => {
+    const row = {};
+    const offset = teamOffsets[emp.team] || 0;
+    for (let d = 1; d <= cal.daysInMonth; d++) {
+      const val = ROTATION_8[(d - 1 + offset) % 8];
+      if (val) row[d] = val;
+    }
+    shifts[emp.id] = row;
+  });
+
+  // Ukázková dovolená u jednoho zaměstnance
+  shifts.e8[10] = 'D';
+  shifts.e8[11] = 'D';
+
+  return {
+    settings: {
+      objectName: 'Objekt A – Recepce',
+      shiftHours: 12,
+      nightHours: 8,
+      contractHoursPerDay: 7.5,
+      targetStaffPerShift: 2
+    },
+    employees,
+    activeMonthKey: cal.monthKey,
+    months: {
+      [cal.monthKey]: {
+        year,
+        monthIndex,
+        updatedAt: formatCzechDate(now),
+        overrides: {},
+        shifts
+      }
+    }
+  };
+}
+
+function formatCzechDate(d) {
+  return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`;
+}
+
+function formatNum(n) {
+  if (n === 0) return '0';
+  const rounded = Math.round(n * 100) / 100;
+  return String(rounded).replace('.', ',');
+}
+
+function shortenName(name) {
+  const s = String(name || '').trim();
+  if (!s) return '';
+  const parts = s.split(/\s+/);
+  const cap = (w) => w.charAt(0).toLocaleUpperCase('cs-CZ') + w.slice(1).toLocaleLowerCase('cs-CZ');
+  if (parts.length === 1) return cap(parts[0]);
+  return `${cap(parts[0])} ${parts[1].charAt(0).toLocaleUpperCase('cs-CZ')}.`;
+}
+
+/**
+ * Výpočet hodin a směn pro celý měsíc (čistá funkce – snadno testovatelná).
+ */
+function calculateMonthStats(monthData, employees, settings) {
+  const cal = getMonthCalendar(monthData.year, monthData.monthIndex, monthData.overrides || {});
+  const dayTypes = cal.days.map((d) => d.type);
+  dayTypes.push(cal.nextDayType);
+
+  const shiftH = Number(settings.shiftHours) || 12;
+  const nightH = Number(settings.nightHours) || 8;
+  const contractH = Number(settings.contractHoursPerDay) || 7.5;
+  const targetStaff = Number(settings.targetStaffPerShift) || 2;
+
+  const baselineHours = Math.round(cal.workdaysCount * contractH * 100) / 100;
+  const baselineShifts = Math.round(baselineHours / shiftH);
+
+  const dailyR = Array(cal.daysInMonth).fill(0);
+  const dailyN = Array(cal.daysInMonth).fill(0);
+
+  const byEmployee = {};
+  const totals = {
+    hoursTotal: 0,
+    hoursNight: 0,
+    hoursHoliday: 0,
+    hoursWeekend: 0,
+    shiftsTotal: 0,
+    shiftsNight: 0,
+    vacationDays: 0,
+    sickDays: 0
+  };
+
+  employees.forEach((emp) => {
+    const rowShifts = (monthData.shifts && monthData.shifts[emp.id]) || {};
+    let rCount = 0;
+    let nCount = 0;
+    let dCount = 0;
+    let neCount = 0;
+    let wkCount = 0;
+    let holCount = 0;
+
+    for (let i = 0; i < cal.daysInMonth; i++) {
+      const val = String(rowShifts[i + 1] || '').trim();
+      if (!val) continue;
+
+      const t0 = dayTypes[i];
+      const t1 = dayTypes[i + 1];
+      const isW0 = t0 === 'v' || t0 === 'vs';
+      const isH0 = t0 === 's' || t0 === 'vs';
+      const isW1 = t1 === 'v' || t1 === 'vs';
+      const isH1 = t1 === 's' || t1 === 'vs';
+
+      if (val === 'R' || val === 'RN') {
+        rCount++;
+        dailyR[i]++;
+        if (isW0) wkCount += 1;
+        if (isH0) holCount += 1;
+      }
+
+      if (val === 'N' || val === 'RN') {
+        nCount++;
+        dailyN[i]++;
+        if (isW0 && isW1) wkCount += 1;
+        else if (isW0 || isW1) wkCount += 0.5;
+
+        if (isH0 && isH1) holCount += 1;
+        else if (isH0 || isH1) holCount += 0.5;
+      }
+
+      if (val === 'D') dCount++;
+      if (val === 'Ne') neCount++;
+    }
+
+    const shiftsTotal = rCount + nCount;
+    const hoursTotal = Math.round(shiftsTotal * shiftH * 100) / 100;
+    const hoursNight = Math.round(nCount * nightH * 100) / 100;
+    const hoursHoliday = Math.round(holCount * shiftH * 100) / 100;
+    const hoursWeekend = Math.round(wkCount * shiftH * 100) / 100;
+
+    byEmployee[emp.id] = {
+      rCount,
+      nCount,
+      shiftsTotal,
+      hoursTotal,
+      hoursNight,
+      hoursHoliday,
+      hoursWeekend,
+      vacationDays: dCount,
+      sickDays: neCount,
+      isUnderBaseline: hoursTotal > 0 && hoursTotal < baselineHours
+    };
+
+    totals.hoursTotal += hoursTotal;
+    totals.hoursNight += hoursNight;
+    totals.hoursHoliday += hoursHoliday;
+    totals.hoursWeekend += hoursWeekend;
+    totals.shiftsTotal += shiftsTotal;
+    totals.shiftsNight += nCount;
+    totals.vacationDays += dCount;
+    totals.sickDays += neCount;
+  });
+
+  // Očekávané měsíční hodiny pro cílové obsazení (např. 2 lidé na R a 2 na N = 2 × 2 = 4 směny/den)
+  const expected = {
+    hoursTotal: Math.round(cal.daysInMonth * shiftH * targetStaff * 2 * 100) / 100,
+    hoursNight: Math.round(cal.daysInMonth * nightH * targetStaff * 100) / 100,
+    hoursHoliday: Math.round(cal.holidaysCount * 24 * targetStaff * 100) / 100,
+    hoursWeekend: Math.round(cal.weekendDaysCount * 24 * targetStaff * 100) / 100
+  };
+
+  return {
+    cal,
+    baselineHours,
+    baselineShifts,
+    dailyR,
+    dailyN,
+    byEmployee,
+    totals,
+    expected
+  };
+}
+
+/**
+ * Odvodí navazující rotaci (2R-2N-4V) z posledních 8 dnů předchozího měsíce.
+ */
+function inferNextMonthShifts(prevMonthData, employees, nextDaysInMonth) {
+  const result = {};
+  if (!prevMonthData || !prevMonthData.shifts) return result;
+  const prevCal = getMonthCalendar(prevMonthData.year, prevMonthData.monthIndex);
+  const lastDay = prevCal.daysInMonth;
+
+  employees.forEach((emp) => {
+    const prevRow = prevMonthData.shifts[emp.id] || {};
+    // Najít nejlepší shodu s 8denním cyklem podle posledních 8 dnů
+    let bestOffset = -1;
+    let bestScore = -1;
+    let hasAnyShift = false;
+
+    for (let d = Math.max(1, lastDay - 7); d <= lastDay; d++) {
+      const v = prevRow[d];
+      if (v === 'R' || v === 'N') hasAnyShift = true;
+    }
+
+    if (!hasAnyShift) {
+      result[emp.id] = {};
+      return;
+    }
+
+    for (let off = 0; off < 8; off++) {
+      let score = 0;
+      for (let d = Math.max(1, lastDay - 7); d <= lastDay; d++) {
+        const actual = prevRow[d] || '';
+        const expected = ROTATION_8[(d - 1 + off) % 8];
+        if (actual === expected) score += 2;
+        else if (actual === 'D' || actual === 'Ne') score += 0.5;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestOffset = off;
+      }
+    }
+
+    const nextRow = {};
+    if (bestOffset >= 0 && bestScore >= 8) {
+      for (let d = 1; d <= nextDaysInMonth; d++) {
+        const val = ROTATION_8[(lastDay + d - 1 + bestOffset) % 8];
+        if (val) nextRow[d] = val;
+      }
+    }
+    result[emp.id] = nextRow;
+  });
+
+  return result;
+}
+
+/* ============================================================================
+ * STAV APLIKACE A LOCALSTORAGE
+ * ============================================================================ */
+
+let state = null;
+let viewMode = 'hours'; // 'hours' | 'shifts'
+let activeTool = 'cycle'; // 'cycle' | 'R' | 'N' | 'RN' | 'D' | 'Ne' | ''
+let isDragging = false;
+let dragEmpId = null;
+let saveTimer = null;
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.months && parsed.employees && parsed.settings) {
+        return parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('Nelze načíst uložená data, použita ukázková data:', e);
+  }
+  const demo = createDemoState();
+  saveState(demo, false);
+  return demo;
+}
+
+function saveState(nextState = state, showFeedback = true) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+    if (showFeedback) {
+      const badge = document.getElementById('save-status');
+      if (badge) {
+        badge.textContent = 'Uloženo ✓';
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          badge.textContent = 'Uloženo v prohlížeči';
+        }, 1400);
+      }
+    }
+  } catch (e) {
+    console.error('Chyba ukládání do localStorage:', e);
+  }
+}
+
+function getActiveMonth() {
+  if (!state.months[state.activeMonthKey]) {
+    const keys = Object.keys(state.months).sort();
+    state.activeMonthKey = keys[keys.length - 1];
+  }
+  return state.months[state.activeMonthKey];
+}
+
+function ensureMonthExists(year, monthIndex, continueRotation = false) {
+  const key = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+  if (!state.months[key]) {
+    const prev = getAdjacentMonth(year, monthIndex, -1);
+    const prevKey = `${prev.year}-${String(prev.monthIndex + 1).padStart(2, '0')}`;
+    const cal = getMonthCalendar(year, monthIndex);
+    const shifts = continueRotation && state.months[prevKey]
+      ? inferNextMonthShifts(state.months[prevKey], state.employees, cal.daysInMonth)
+      : {};
+
+    state.months[key] = {
+      year,
+      monthIndex,
+      updatedAt: formatCzechDate(new Date()),
+      overrides: {},
+      shifts
+    };
+  }
+  state.activeMonthKey = key;
+  saveState();
+  renderAll();
+}
+
+/* ============================================================================
+ * VYKRESLOVÁNÍ TABULKY A UI
+ * ============================================================================ */
+
+function renderAll() {
+  const monthData = getActiveMonth();
+  const stats = calculateMonthStats(monthData, state.employees, state.settings);
+
+  renderTopbar(monthData, stats);
+  renderTable(monthData, stats);
+  renderSummary(stats);
+}
+
+function renderTopbar(monthData, stats) {
+  document.getElementById('object-label').textContent = state.settings.objectName || 'Pracoviště';
+
+  // Výběr uložených měsíců seřazených od nejnovějšího
+  const sel = document.getElementById('month-select');
+  const keys = Object.keys(state.months).sort().reverse();
+  sel.innerHTML = '';
+  keys.forEach((k) => {
+    const m = state.months[k];
+    const opt = document.createElement('option');
+    opt.value = k;
+    opt.textContent = `${CZECH_MONTHS[m.monthIndex]} ${m.year}`;
+    if (k === state.activeMonthKey) opt.selected = true;
+    sel.appendChild(opt);
+  });
+
+  document.getElementById('meta-baseline').textContent =
+    `Základ: ${formatNum(stats.baselineHours)} h / ${stats.baselineShifts} sm (${stats.cal.workdaysCount} prac. dnů)`;
+
+  const holidayNames = stats.cal.days.filter((d) => d.isHoliday).map((d) => `${d.day}. ${d.holidayName}`);
+  const holEl = document.getElementById('meta-holidays');
+  holEl.textContent = `Svátky: ${stats.cal.holidaysCount}`;
+  holEl.title = holidayNames.length ? holidayNames.join('\n') : 'V tomto měsíci nejsou státní svátky';
+
+  // Hlavička pro tisk
+  document.getElementById('print-title').textContent = `PLÁN SLUŽEB – ${stats.cal.label.toUpperCase()}`;
+  document.getElementById('print-object').textContent = state.settings.objectName ? ` (${state.settings.objectName})` : '';
+  document.getElementById('print-baseline').textContent = `Základ: ${formatNum(stats.baselineHours)} h / ${stats.baselineShifts} sm`;
+  document.getElementById('print-updated').textContent = `Aktualizace: ${monthData.updatedAt || formatCzechDate(new Date())}`;
+}
+
+function renderTable(monthData, stats) {
+  const { cal } = stats;
+  const thead = document.getElementById('schedule-head');
+  const tbody = document.getElementById('schedule-body');
+  const tfoot = document.getElementById('schedule-foot');
+
+  // --- THEAD ---
+  const headTr = document.createElement('tr');
+  headTr.innerHTML = `<th class="col-code">sl.č.</th><th class="col-name">Jméno</th>`;
+
+  cal.days.forEach((d, idx) => {
+    const th = document.createElement('th');
+    const prevIsW = idx > 0 && cal.days[idx - 1].isWeekend;
+    const weekEdge = idx > 0 && d.isWeekend !== prevIsW ? ' week-edge-left' : '';
+    th.className = `col-day day-head${d.type ? ' day-type-' + d.type : ''}${weekEdge}`;
+    th.dataset.day = d.day;
+    th.title = [
+      `${d.day}. ${cal.monthIndex + 1}. ${cal.year} (${d.dowShort})`,
+      d.holidayName ? `Svátek: ${d.holidayName}` : '',
+      'Kliknutím přepneš typ dne (běžný / víkend / svátek)'
+    ].filter(Boolean).join('\n');
+
+    th.innerHTML = `<span class="day-num">${d.day}${d.isHoliday ? '<i class="day-holiday-dot"></i>' : ''}</span><span class="day-dow">${d.dowShort}</span>`;
+    headTr.appendChild(th);
+  });
+
+  const statHeaders = viewMode === 'hours'
+    ? [
+        { label: 'C', title: 'Celkem hodin' },
+        { label: 'N', title: 'Noční hodiny' },
+        { label: 'Sv', title: 'Sváteční hodiny' },
+        { label: 'SoNe', title: 'Víkendové hodiny' },
+        { label: 'D', title: 'Dovolená (dny)' },
+        { label: 'Ne', title: 'Nemoc (dny)' }
+      ]
+    : [
+        { label: 'C sm', title: 'Celkem směn' },
+        { label: 'N sm', title: 'Počet nočních směn' },
+        { label: 'Sv', title: 'Sváteční hodiny' },
+        { label: 'SoNe', title: 'Víkendové hodiny' },
+        { label: 'D', title: 'Dovolená (dny)' },
+        { label: 'Ne', title: 'Nemoc (dny)' }
+      ];
+
+  statHeaders.forEach((h, i) => {
+    const th = document.createElement('th');
+    th.className = `col-stat${i === 0 ? ' col-stat-first' : ''}`;
+    th.textContent = h.label;
+    th.title = h.title;
+    headTr.appendChild(th);
+  });
+
+  thead.innerHTML = '';
+  thead.appendChild(headTr);
+
+  // --- TBODY ---
+  tbody.innerHTML = '';
+  let lastTeam = null;
+
+  state.employees.forEach((emp, empIdx) => {
+    const tr = document.createElement('tr');
+    if (empIdx > 0 && emp.team && lastTeam && emp.team !== lastTeam) {
+      tr.classList.add('team-break');
+    }
+    lastTeam = emp.team;
+
+    const tdCode = document.createElement('td');
+    tdCode.className = 'col-code';
+    tdCode.textContent = emp.code || '';
+    tr.appendChild(tdCode);
+
+    const tdName = document.createElement('td');
+    tdName.className = 'col-name';
+    tdName.title = emp.name;
+    tdName.innerHTML = escapeHtml(emp.name) + (emp.duchod ? '<span class="emp-duchod-tag" title="Důchod">Důch.</span>' : '');
+    tr.appendChild(tdName);
+
+    const empShifts = (monthData.shifts && monthData.shifts[emp.id]) || {};
+
+    cal.days.forEach((d, idx) => {
+      const td = document.createElement('td');
+      const val = empShifts[d.day] || '';
+      const prevIsW = idx > 0 && cal.days[idx - 1].isWeekend;
+      const weekEdge = idx > 0 && d.isWeekend !== prevIsW ? ' week-edge-left' : '';
+
+      td.className = `col-day shift-cell${d.type ? ' day-type-' + d.type : ''}${weekEdge}${val ? ' shift-val-' + val : ''}`;
+      td.dataset.emp = emp.id;
+      td.dataset.day = d.day;
+      td.tabIndex = 0;
+      td.textContent = val;
+      tr.appendChild(td);
+    });
+
+    const st = stats.byEmployee[emp.id];
+    const statVals = viewMode === 'hours'
+      ? [st.hoursTotal, st.hoursNight, st.hoursHoliday, st.hoursWeekend, st.vacationDays, st.sickDays]
+      : [st.shiftsTotal, st.nCount, st.hoursHoliday, st.hoursWeekend, st.vacationDays, st.sickDays];
+
+    statVals.forEach((v, i) => {
+      const td = document.createElement('td');
+      let cls = `col-stat${i === 0 ? ' col-stat-first' : ''}`;
+      if (i === 0 && st.isUnderBaseline) cls += ' col-stat-low';
+      else if (v === 0) cls += ' col-stat-muted';
+      td.className = cls;
+      td.textContent = formatNum(v);
+      if (i === 0 && st.isUnderBaseline) {
+        td.title = `Pod měsíčním základem (${formatNum(stats.baselineHours)} h)`;
+      }
+      tr.appendChild(td);
+    });
+
+    tbody.appendChild(tr);
+  });
+
+  // --- TFOOT (Ranní / Noční obsazenost + kontrolní součty) ---
+  tfoot.innerHTML = '';
+  const target = Number(state.settings.targetStaffPerShift) || 2;
+
+  const buildStaffRow = (label, dailyCounts, summaryCells, summaryLabel) => {
+    const tr = document.createElement('tr');
+    const tdEmpty = document.createElement('td');
+    tdEmpty.className = 'col-code';
+    tr.appendChild(tdEmpty);
+
+    const tdLabel = document.createElement('td');
+    tdLabel.className = 'col-name foot-label';
+    tdLabel.textContent = label;
+    tr.appendChild(tdLabel);
+
+    dailyCounts.forEach((cnt, idx) => {
+      const td = document.createElement('td');
+      const prevIsW = idx > 0 && cal.days[idx - 1].isWeekend;
+      const weekEdge = idx > 0 && cal.days[idx].isWeekend !== prevIsW ? ' week-edge-left' : '';
+      let cls = 'col-day' + weekEdge;
+      if (cnt < target) cls += ' staff-low';
+      else if (cnt > target) cls += ' staff-high';
+      else cls += ' staff-ok';
+      td.className = cls;
+      td.textContent = cnt;
+      td.title = `${label} ${idx + 1}.: ${cnt} (cíl ${target})`;
+      tr.appendChild(td);
+    });
+
+    summaryCells.forEach((item, i) => {
+      const td = document.createElement('td');
+      td.className = `col-stat foot-stat${i === 0 ? ' col-stat-first' : ''}${item.cls ? ' ' + item.cls : ''}`;
+      td.textContent = item.text;
+      if (item.title) td.title = item.title;
+      tr.appendChild(td);
+    });
+
+    const tdTag = document.createElement('td');
+    tdTag.colSpan = 2;
+    tdTag.className = 'foot-stat ta-left';
+    tdTag.style.paddingLeft = '6px';
+    tdTag.textContent = summaryLabel;
+    tr.appendChild(tdTag);
+
+    return tr;
+  };
+
+  tfoot.appendChild(buildStaffRow(
+    'Ranní',
+    stats.dailyR,
+    [
+      { text: formatNum(stats.totals.hoursTotal), title: 'Součet všech hodin (Je)' },
+      { text: formatNum(stats.totals.hoursNight), title: 'Součet nočních hodin (Je)' },
+      { text: formatNum(stats.totals.hoursHoliday), title: 'Součet svátečních hodin (Je)' },
+      { text: formatNum(stats.totals.hoursWeekend), title: 'Součet víkendových hodin (Je)' }
+    ],
+    'Je (hod.)'
+  ));
+
+  tfoot.appendChild(buildStaffRow(
+    'Noční',
+    stats.dailyN,
+    [
+      { text: formatNum(stats.expected.hoursTotal), title: 'Očekávané hodiny celkem (Má být)' },
+      { text: formatNum(stats.expected.hoursNight), title: 'Očekávané noční hodiny (Má být)' },
+      { text: formatNum(stats.expected.hoursHoliday), title: 'Očekávané sváteční hodiny (Má být)' },
+      { text: formatNum(stats.expected.hoursWeekend), title: 'Očekávané víkendové hodiny (Má být)' }
+    ],
+    'Má být'
+  ));
+}
+
+function renderSummary(stats) {
+  const diffTotal = Math.round((stats.expected.hoursTotal - stats.totals.hoursTotal) * 100) / 100;
+  const diffNight = Math.round((stats.expected.hoursNight - stats.totals.hoursNight) * 100) / 100;
+  const diffHol = Math.round((stats.expected.hoursHoliday - stats.totals.hoursHoliday) * 100) / 100;
+  const diffWk = Math.round((stats.expected.hoursWeekend - stats.totals.hoursWeekend) * 100) / 100;
+
+  const fmtDiff = (d) => {
+    if (d === 0) return '<span class="foot-diff-ok">OK</span>';
+    const sign = d > 0 ? 'chybí ' : 'navíc ';
+    return `<span class="foot-diff-warn">${sign}${formatNum(Math.abs(d))} h</span>`;
+  };
+
+  document.getElementById('summary-metrics').innerHTML = `
+    <div class="metric-item"><span class="metric-name">Celkem:</span><span class="metric-val">${formatNum(stats.totals.hoursTotal)} h</span><span class="metric-target">(${fmtDiff(diffTotal)})</span></div>
+    <div class="metric-item"><span class="metric-name">Noční:</span><span class="metric-val">${formatNum(stats.totals.hoursNight)} h</span><span class="metric-target">(${fmtDiff(diffNight)})</span></div>
+    <div class="metric-item"><span class="metric-name">Svátky:</span><span class="metric-val">${formatNum(stats.totals.hoursHoliday)} h</span><span class="metric-target">(${fmtDiff(diffHol)})</span></div>
+    <div class="metric-item"><span class="metric-name">Víkendy:</span><span class="metric-val">${formatNum(stats.totals.hoursWeekend)} h</span><span class="metric-target">(${fmtDiff(diffWk)})</span></div>
+  `;
+}
+
+/* ============================================================================
+ * EDITACE BUNĚK (KLIK, TAŽENÍ MYŠÍ, KLÁVESNICE)
+ * ============================================================================ */
+
+function setCellShift(empId, day, value) {
+  const monthData = getActiveMonth();
+  if (!monthData.shifts[empId]) monthData.shifts[empId] = {};
+  const clean = String(value || '').trim();
+  const prev = monthData.shifts[empId][day] || '';
+  if (prev === clean) return;
+
+  if (clean) monthData.shifts[empId][day] = clean;
+  else delete monthData.shifts[empId][day];
+
+  monthData.updatedAt = formatCzechDate(new Date());
+  saveState();
+  renderAll();
+}
+
+function applyToolToCell(td) {
+  const empId = td.dataset.emp;
+  const day = Number(td.dataset.day);
+  const monthData = getActiveMonth();
+  const current = (monthData.shifts[empId] && monthData.shifts[empId][day]) || '';
+
+  if (activeTool === 'cycle') {
+    const nextIdx = (SHIFT_CYCLE.indexOf(current) + 1) % SHIFT_CYCLE.length;
+    setCellShift(empId, day, SHIFT_CYCLE[nextIdx]);
+  } else {
+    setCellShift(empId, day, activeTool);
+  }
+}
+
+function toggleDayOverride(day) {
+  const monthData = getActiveMonth();
+  if (!monthData.overrides) monthData.overrides = {};
+  const cal = getMonthCalendar(monthData.year, monthData.monthIndex, monthData.overrides);
+  const info = cal.days[day - 1];
+  const order = ['normal', 'v', 's', 'vs'];
+  const cur = info.type || 'normal';
+  const next = order[(order.indexOf(cur) + 1) % order.length];
+
+  // Pokud se vrátí na přirozenou hodnotu z kalendáře, ruční přepis smaže
+  const natural = getMonthCalendar(monthData.year, monthData.monthIndex, {}).days[day - 1];
+  const naturalKey = natural.type || 'normal';
+  if (next === naturalKey) delete monthData.overrides[day];
+  else monthData.overrides[day] = next;
+
+  saveState();
+  renderAll();
+}
+
+function focusCell(empIdx, day) {
+  const emp = state.employees[empIdx];
+  if (!emp) return;
+  const el = document.querySelector(`.shift-cell[data-emp="${emp.id}"][data-day="${day}"]`);
+  if (el) el.focus();
+}
+
+/* ============================================================================
+ * MODÁLY: DALŠÍ MĚSÍC, VÝKAZ, ZAMĚSTNANCI, NASTAVENÍ
+ * ============================================================================ */
+
+function openNextMonthModal() {
+  const cur = getActiveMonth();
+  const next = getAdjacentMonth(cur.year, cur.monthIndex, 1);
+
+  const selM = document.getElementById('next-month-m');
+  selM.innerHTML = '';
+  CZECH_MONTHS.forEach((name, idx) => {
+    const opt = document.createElement('option');
+    opt.value = idx;
+    opt.textContent = name;
+    if (idx === next.monthIndex) opt.selected = true;
+    selM.appendChild(opt);
+  });
+  document.getElementById('next-month-y').value = next.year;
+  updateNextMonthPreview();
+  document.getElementById('modal-next-month').showModal();
+}
+
+function updateNextMonthPreview() {
+  const m = Number(document.getElementById('next-month-m').value);
+  const y = Number(document.getElementById('next-month-y').value) || new Date().getFullYear();
+  const cal = getMonthCalendar(y, m);
+  const exists = Boolean(state.months[cal.monthKey]);
+  const holidays = cal.days.filter((d) => d.isHoliday);
+
+  const baseline = Math.round(cal.workdaysCount * state.settings.contractHoursPerDay * 100) / 100;
+  let html = `<strong>${cal.label}</strong> (${cal.daysInMonth} dnů · ${cal.workdaysCount} prac. dnů · ${cal.weekendDaysCount} víkendových dnů · základ ${formatNum(baseline)} h)`;
+  if (exists) {
+    html += `<div style="color:#b45309;margin-top:4px;">Tento měsíc už existuje – po potvrzení se na něj přepneš.</div>`;
+  }
+  if (holidays.length) {
+    html += `<ul>${holidays.map((h) => `<li><strong>${h.day}. ${m + 1}.</strong> (${h.dowShort}) – ${escapeHtml(h.holidayName)}</li>`).join('')}</ul>`;
+  } else {
+    html += `<div style="color:var(--text-muted);margin-top:4px;">Žádné státní svátky v tomto měsíci.</div>`;
+  }
+
+  document.getElementById('next-month-preview').innerHTML = html;
+  document.getElementById('btn-create-month-confirm').textContent = exists ? 'Otevřít měsíc' : 'Vytvořit měsíc';
+}
+
+function openReportModal() {
+  const monthData = getActiveMonth();
+  const stats = calculateMonthStats(monthData, state.employees, state.settings);
+
+  document.getElementById('report-subtitle').textContent =
+    `${stats.cal.label} · ${state.settings.objectName} · Pracovních dnů: ${stats.cal.workdaysCount}`;
+  document.getElementById('report-print-title').textContent = `VÝKAZ ODPRACOVANÝCH HODIN – ${stats.cal.label.toUpperCase()}`;
+  document.getElementById('report-print-meta').textContent =
+    `Objekt: ${state.settings.objectName} · Prac. dnů: ${stats.cal.workdaysCount} · Základ: ${formatNum(stats.baselineHours)} h`;
+
+  const tbody = document.getElementById('report-body');
+  tbody.innerHTML = '';
+
+  const fmtDash = (v) => (v === 0 ? '--' : formatNum(v));
+
+  state.employees.forEach((emp, idx) => {
+    const st = stats.byEmployee[emp.id];
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${escapeHtml(emp.code || '')}</td>
+      <td class="ta-left">${escapeHtml(shortenName(emp.name))}</td>
+      <td>${emp.duchod ? 'Ano' : '--'}</td>
+      <td>${idx === 0 ? stats.cal.workdaysCount : ''}</td>
+      <td>${fmtDash(st.hoursTotal)}</td>
+      <td>${fmtDash(st.hoursNight)}</td>
+      <td>${fmtDash(st.hoursWeekend)}</td>
+      <td>${fmtDash(st.hoursHoliday)}</td>
+      <td>${fmtDash(st.vacationDays)}</td>
+      <td>${fmtDash(st.sickDays)}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  document.getElementById('report-foot').innerHTML = `
+    <tr>
+      <td></td>
+      <td class="ta-left">CELKEM</td>
+      <td></td>
+      <td>${stats.cal.workdaysCount}</td>
+      <td>${formatNum(stats.totals.hoursTotal)}</td>
+      <td>${formatNum(stats.totals.hoursNight)}</td>
+      <td>${formatNum(stats.totals.hoursWeekend)}</td>
+      <td>${formatNum(stats.totals.hoursHoliday)}</td>
+      <td>${formatNum(stats.totals.vacationDays)}</td>
+      <td>${formatNum(stats.totals.sickDays)}</td>
+    </tr>
+  `;
+
+  document.getElementById('modal-report').showModal();
+}
+
+function exportReportCsv() {
+  const monthData = getActiveMonth();
+  const stats = calculateMonthStats(monthData, state.employees, state.settings);
+  const sep = ';';
+  const rows = [
+    ['sl.č.', 'Jméno', 'Důchod', 'Prac. dny', 'Celkem (h)', 'Noc (h)', 'Víkend (h)', 'Svátek (h)', 'Dovolená (dny)', 'Nemoc (dny)']
+  ];
+  state.employees.forEach((emp, idx) => {
+    const st = stats.byEmployee[emp.id];
+    rows.push([
+      emp.code || '',
+      shortenName(emp.name),
+      emp.duchod ? 'Ano' : '',
+      idx === 0 ? stats.cal.workdaysCount : '',
+      formatNum(st.hoursTotal),
+      formatNum(st.hoursNight),
+      formatNum(st.hoursWeekend),
+      formatNum(st.hoursHoliday),
+      st.vacationDays,
+      st.sickDays
+    ]);
+  });
+  rows.push([
+    '', 'CELKEM', '', stats.cal.workdaysCount,
+    formatNum(stats.totals.hoursTotal),
+    formatNum(stats.totals.hoursNight),
+    formatNum(stats.totals.hoursWeekend),
+    formatNum(stats.totals.hoursHoliday),
+    stats.totals.vacationDays,
+    stats.totals.sickDays
+  ]);
+
+  const csv = '\uFEFF' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(sep)).join('\r\n');
+  downloadFile(`vykaz_${stats.cal.monthKey}.csv`, csv, 'text/csv;charset=utf-8;');
+}
+
+function openEmployeesModal() {
+  renderEmployeesEditor(state.employees);
+  document.getElementById('modal-employees').showModal();
+}
+
+function renderEmployeesEditor(list) {
+  const wrap = document.getElementById('employees-list');
+  wrap.innerHTML = `
+    <div class="emp-row emp-row-head">
+      <span>sl.č.</span><span>Jméno</span><span>Směna</span><span>Důchod</span><span></span>
+    </div>
+  `;
+  list.forEach((emp) => {
+    const row = document.createElement('div');
+    row.className = 'emp-row';
+    row.dataset.id = emp.id;
+    row.innerHTML = `
+      <input type="text" class="emp-code" value="${escapeAttr(emp.code || '')}" placeholder="10101">
+      <input type="text" class="emp-name" value="${escapeAttr(emp.name || '')}" placeholder="Příjmení Jméno">
+      <input type="text" class="emp-team" value="${escapeAttr(emp.team || '')}" placeholder="A / B / C">
+      <label><input type="checkbox" class="emp-duchod"${emp.duchod ? ' checked' : ''}> Ano</label>
+      <button type="button" class="icon-btn emp-del" title="Odebrat">✕</button>
+    `;
+    row.querySelector('.emp-del').onclick = () => row.remove();
+    wrap.appendChild(row);
+  });
+}
+
+function saveEmployeesFromModal() {
+  const rows = document.querySelectorAll('#employees-list .emp-row[data-id]');
+  const updated = [];
+  rows.forEach((row) => {
+    const name = row.querySelector('.emp-name').value.trim();
+    if (!name) return;
+    updated.push({
+      id: row.dataset.id,
+      code: row.querySelector('.emp-code').value.trim(),
+      name,
+      team: row.querySelector('.emp-team').value.trim(),
+      duchod: row.querySelector('.emp-duchod').checked
+    });
+  });
+  if (!updated.length) {
+    alert('V seznamu musí zůstat alespoň jeden zaměstnanec.');
+    return;
+  }
+  state.employees = updated;
+  saveState();
+  renderAll();
+  document.getElementById('modal-employees').close();
+}
+
+function openSettingsModal() {
+  document.getElementById('set-object').value = state.settings.objectName || '';
+  document.getElementById('set-shift-hours').value = state.settings.shiftHours;
+  document.getElementById('set-night-hours').value = state.settings.nightHours;
+  document.getElementById('set-contract-hours').value = state.settings.contractHoursPerDay;
+  document.getElementById('set-target-staff').value = state.settings.targetStaffPerShift;
+  document.getElementById('modal-settings').showModal();
+}
+
+function downloadFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+function escapeAttr(s) {
+  return escapeHtml(s);
+}
+
+/* ============================================================================
+ * INICIALIZACE A UDÁLOSTI
+ * ============================================================================ */
+
+function initApp() {
+  state = loadState();
+  renderAll();
+
+  // Přepínání měsíců
+  document.getElementById('month-select').addEventListener('change', (e) => {
+    state.activeMonthKey = e.target.value;
+    saveState(state, false);
+    renderAll();
+  });
+
+  document.getElementById('btn-prev-month').addEventListener('click', () => {
+    const cur = getActiveMonth();
+    const prev = getAdjacentMonth(cur.year, cur.monthIndex, -1);
+    ensureMonthExists(prev.year, prev.monthIndex, false);
+  });
+
+  document.getElementById('btn-next-month').addEventListener('click', () => {
+    const cur = getActiveMonth();
+    const next = getAdjacentMonth(cur.year, cur.monthIndex, 1);
+    const nextKey = `${next.year}-${String(next.monthIndex + 1).padStart(2, '0')}`;
+    if (state.months[nextKey]) {
+      state.activeMonthKey = nextKey;
+      saveState(state, false);
+      renderAll();
+    } else {
+      openNextMonthModal();
+    }
+  });
+
+  document.getElementById('btn-prepare-next').addEventListener('click', openNextMonthModal);
+  document.getElementById('next-month-m').addEventListener('change', updateNextMonthPreview);
+  document.getElementById('next-month-y').addEventListener('input', updateNextMonthPreview);
+
+  document.getElementById('form-next-month').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const m = Number(document.getElementById('next-month-m').value);
+    const y = Number(document.getElementById('next-month-y').value);
+    const cont = document.getElementById('next-month-continue').checked;
+    ensureMonthExists(y, m, cont);
+    document.getElementById('modal-next-month').close();
+  });
+
+  // Přepínač Hodiny / Směny
+  document.querySelectorAll('.seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      viewMode = btn.dataset.mode;
+      document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderAll();
+    });
+  });
+
+  // Rychlé zadávací nástroje
+  document.querySelectorAll('.tool-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeTool = btn.dataset.tool;
+      document.querySelectorAll('.tool-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  // Události nad tabulkou
+  const table = document.getElementById('schedule-table');
+
+  table.addEventListener('mousedown', (e) => {
+    const dayHead = e.target.closest('.day-head');
+    if (dayHead) {
+      toggleDayOverride(Number(dayHead.dataset.day));
+      return;
+    }
+    const cell = e.target.closest('.shift-cell');
+    if (!cell || e.button !== 0) return;
+
+    applyToolToCell(cell);
+    if (activeTool !== 'cycle') {
+      isDragging = true;
+      dragEmpId = cell.dataset.emp;
+    }
+  });
+
+  table.addEventListener('mouseover', (e) => {
+    if (!isDragging || activeTool === 'cycle') return;
+    const cell = e.target.closest('.shift-cell');
+    if (!cell || cell.dataset.emp !== dragEmpId) return;
+    setCellShift(cell.dataset.emp, Number(cell.dataset.day), activeTool);
+  });
+
+  window.addEventListener('mouseup', () => {
+    isDragging = false;
+    dragEmpId = null;
+  });
+
+  // Ovládání tabulky z klávesnice
+  table.addEventListener('keydown', (e) => {
+    const cell = e.target.closest('.shift-cell');
+    if (!cell) return;
+
+    const empId = cell.dataset.emp;
+    const day = Number(cell.dataset.day);
+    const empIdx = state.employees.findIndex((x) => x.id === empId);
+    const daysInMonth = getMonthCalendar(getActiveMonth().year, getActiveMonth().monthIndex).daysInMonth;
+
+    if (e.key === 'ArrowRight') { e.preventDefault(); focusCell(empIdx, Math.min(daysInMonth, day + 1)); return; }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); focusCell(empIdx, Math.max(1, day - 1)); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); focusCell(Math.min(state.employees.length - 1, empIdx + 1), day); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); focusCell(Math.max(0, empIdx - 1), day); return; }
+
+    const k = e.key.toLowerCase();
+    if (k === 'r') {
+      e.preventDefault();
+      const cur = (getActiveMonth().shifts[empId] && getActiveMonth().shifts[empId][day]) || '';
+      setCellShift(empId, day, cur === 'R' ? 'RN' : 'R');
+      focusCell(empIdx, day);
+    } else if (k === 'n') {
+      e.preventDefault();
+      const cur = (getActiveMonth().shifts[empId] && getActiveMonth().shifts[empId][day]) || '';
+      setCellShift(empId, day, cur === 'N' ? 'Ne' : 'N');
+      focusCell(empIdx, day);
+    } else if (k === 'd') {
+      e.preventDefault();
+      setCellShift(empId, day, 'D');
+      focusCell(empIdx, Math.min(daysInMonth, day + 1));
+    } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === ' ') {
+      e.preventDefault();
+      setCellShift(empId, day, '');
+      focusCell(empIdx, day);
+    }
+  });
+
+  // Tlačítka v horní liště
+  document.getElementById('btn-report').addEventListener('click', openReportModal);
+  document.getElementById('btn-employees').addEventListener('click', openEmployeesModal);
+  document.getElementById('btn-settings').addEventListener('click', openSettingsModal);
+
+  document.getElementById('btn-print-schedule').addEventListener('click', () => {
+    document.body.classList.remove('printing-report');
+    window.print();
+  });
+
+  document.getElementById('btn-print-report').addEventListener('click', () => {
+    document.body.classList.add('printing-report');
+    window.print();
+    setTimeout(() => document.body.classList.remove('printing-report'), 300);
+  });
+
+  document.getElementById('btn-export-csv').addEventListener('click', exportReportCsv);
+
+  // Zaměstnanci
+  document.getElementById('btn-add-employee').addEventListener('click', () => {
+    const wrap = document.getElementById('employees-list');
+    const row = document.createElement('div');
+    row.className = 'emp-row';
+    row.dataset.id = 'e_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+    row.innerHTML = `
+      <input type="text" class="emp-code" placeholder="10501">
+      <input type="text" class="emp-name" placeholder="Příjmení Jméno">
+      <input type="text" class="emp-team" placeholder="A">
+      <label><input type="checkbox" class="emp-duchod"> Ano</label>
+      <button type="button" class="icon-btn emp-del" title="Odebrat">✕</button>
+    `;
+    row.querySelector('.emp-del').onclick = () => row.remove();
+    wrap.appendChild(row);
+    row.querySelector('.emp-name').focus();
+  });
+
+  document.getElementById('btn-save-employees').addEventListener('click', saveEmployeesFromModal);
+
+  // Nastavení a záloha
+  document.getElementById('form-settings').addEventListener('submit', (e) => {
+    e.preventDefault();
+    state.settings.objectName = document.getElementById('set-object').value.trim();
+    state.settings.shiftHours = Number(document.getElementById('set-shift-hours').value) || 12;
+    state.settings.nightHours = Number(document.getElementById('set-night-hours').value) || 8;
+    state.settings.contractHoursPerDay = Number(document.getElementById('set-contract-hours').value) || 7.5;
+    state.settings.targetStaffPerShift = Number(document.getElementById('set-target-staff').value) || 2;
+    saveState();
+    renderAll();
+    document.getElementById('modal-settings').close();
+  });
+
+  document.getElementById('btn-export-json').addEventListener('click', () => {
+    const stamp = formatDateKey(new Date());
+    downloadFile(`plan_sluzeb_zaloha_${stamp}.json`, JSON.stringify(state, null, 2), 'application/json');
+  });
+
+  document.getElementById('input-import-json').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        if (!parsed.months || !parsed.employees || !parsed.settings) {
+          throw new Error('Neplatný formát zálohy.');
+        }
+        state = parsed;
+        saveState();
+        renderAll();
+        document.getElementById('modal-settings').close();
+      } catch (err) {
+        alert('Soubor se nepodařilo načíst: ' + err.message);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  document.getElementById('btn-reset-demo').addEventListener('click', () => {
+    if (!confirm('Opravdu chceš smazat všechna uložená data v prohlížeči a obnovit výchozí ukázku?')) return;
+    state = createDemoState();
+    saveState();
+    renderAll();
+    document.getElementById('modal-settings').close();
+  });
+
+  // Zavírání všech dialogů
+  document.querySelectorAll('[data-close]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dialog = btn.closest('dialog');
+      if (dialog) dialog.close();
+    });
+  });
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('DOMContentLoaded', initApp);
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    calculateMonthStats,
+    inferNextMonthShifts,
+    shortenName,
+    createDemoState
+  };
+}
