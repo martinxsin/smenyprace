@@ -963,11 +963,13 @@ tfoot .col-name {
 @media print {
   @page {
     size: A4 landscape;
-    margin: 8mm;
+    margin: 6mm;
   }
 
-  body {
+  html, body {
+    width: 100%;
     background: #ffffff !important;
+    font-size: 9px;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -1004,55 +1006,140 @@ tfoot .col-name {
 
   body.printing-report .report-print-head {
     display: block !important;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
 
   body.printing-report .report-print-head h2 {
     margin: 0 0 4px;
-    font-size: 16px;
+    font-size: 15px;
   }
 
   .app-shell {
     padding: 0;
+    margin: 0;
+    width: 100%;
     max-width: none;
+    gap: 6px;
   }
 
   .print-header {
     justify-content: space-between;
     align-items: baseline;
-    font-size: 12px;
-    margin-bottom: 6px;
+    font-size: 11px;
+    margin-bottom: 4px;
   }
 
-  .sheet-wrap,
-  .summary-bar {
+  .sheet-wrap {
     border: none;
+    border-radius: 0;
     box-shadow: none;
+    overflow: visible !important;
+    width: 100%;
   }
 
   .table-scroll {
-    overflow: visible;
+    overflow: visible !important;
+    width: 100%;
   }
 
-  .col-code,
+  .schedule-table {
+    width: 100% !important;
+    max-width: 100% !important;
+    table-layout: fixed !important;
+    border-collapse: collapse;
+  }
+
+  .schedule-table thead th {
+    position: static !important;
+    height: 30px;
+    font-size: 8px;
+    padding: 2px 0 !important;
+  }
+
+  .col-code {
+    position: static !important;
+    display: table-cell !important;
+    width: 4.3% !important;
+    font-size: 8px;
+  }
+
   .col-name {
-    position: static;
+    position: static !important;
+    width: 13.5% !important;
+    font-size: 9px;
+    padding: 0 4px !important;
   }
 
   .col-day {
-    width: 24px;
+    width: auto !important;
   }
 
-  .col-name {
-    width: 130px;
+  .col-stat {
+    width: 3.3% !important;
+    font-size: 8.5px;
+  }
+
+  .day-num {
+    font-size: 8.5px;
+  }
+
+  .day-dow {
+    font-size: 7px;
   }
 
   .schedule-table tbody tr {
-    height: 24px;
+    height: 22px;
+  }
+
+  .schedule-table tfoot tr {
+    height: 22px;
+  }
+
+  .shift-cell {
+    font-size: 8.5px;
+  }
+
+  .foot-label {
+    font-size: 8.5px;
+    padding-right: 4px !important;
+  }
+
+  .foot-stat {
+    font-size: 8px;
+    padding-left: 2px !important;
+    white-space: nowrap;
+  }
+
+  .emp-duchod-tag {
+    font-size: 7px;
+    padding: 0 2px;
+    margin-left: 2px;
+  }
+
+  .emp-tracked-tag {
+    font-size: 9px;
+    margin-right: 2px;
+  }
+
+  .summary-bar {
+    border: 1px solid var(--border);
+    box-shadow: none;
+    padding: 5px 8px;
+    gap: 8px;
+    page-break-inside: avoid;
+  }
+
+  .summary-metrics {
+    gap: 10px;
+  }
+
+  .metric-item,
+  .legend {
+    font-size: 9px;
   }
 }
 
-@media (max-width: 820px) {
+@media screen and (max-width: 820px) {
   .app-shell {
     padding: 8px;
   }
