@@ -559,10 +559,11 @@ function renderTable(monthData, stats) {
     headTr.appendChild(th);
   });
 
+  const noteColTitle = (state.settings.noteColumnTitle || '').trim() || 'Poznámky';
   const thNote = document.createElement('th');
-  thNote.className = 'col-note';
-  thNote.textContent = 'Poznámky';
-  thNote.title = 'Krátká poznámka k zaměstnanci (kliknutím upravíš)';
+  thNote.className = 'col-note note-head-editable';
+  thNote.textContent = noteColTitle;
+  thNote.title = 'Klikni pro změnu názvu sloupce';
   headTr.appendChild(thNote);
 
   thead.innerHTML = '';
@@ -976,6 +977,48 @@ function startNoteCellEdit(td) {
   input.addEventListener('blur', () => commit(0));
 }
 
+function startNoteHeaderEdit(th) {
+  if (th.querySelector('input.note-head-input')) return;
+  const currentTitle = (state.settings.noteColumnTitle || '').trim() || 'Poznámky';
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'note-head-input';
+  input.maxLength = 40;
+  input.placeholder = 'Poznámky';
+  input.value = currentTitle;
+
+  th.textContent = '';
+  th.appendChild(input);
+  input.focus();
+  input.select();
+
+  let done = false;
+  const commit = () => {
+    if (done) return;
+    done = true;
+    const nextTitle = input.value.trim() || 'Poznámky';
+    if (nextTitle !== currentTitle) {
+      state.settings.noteColumnTitle = nextTitle;
+      saveState();
+    }
+    renderAll();
+  };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commit();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      done = true;
+      renderAll();
+    }
+  });
+
+  input.addEventListener('blur', commit);
+}
+
 function focusCell(empIdx, day) {
   const ordered = getOrderedEmployees(state.employees);
   const emp = ordered[empIdx];
@@ -1346,7 +1389,14 @@ function initApp() {
   const table = document.getElementById('schedule-table');
 
   table.addEventListener('mousedown', (e) => {
-    if (e.target.closest('input.stat-inline-input, input.note-inline-input')) return;
+    if (e.target.closest('input.stat-inline-input, input.note-inline-input, input.note-head-input')) return;
+
+    const noteHead = e.target.closest('th.note-head-editable');
+    if (noteHead && e.button === 0) {
+      e.preventDefault();
+      startNoteHeaderEdit(noteHead);
+      return;
+    }
 
     const noteCell = e.target.closest('td.note-editable');
     if (noteCell && e.button === 0) {
