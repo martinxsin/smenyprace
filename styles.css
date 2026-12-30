@@ -928,6 +928,10 @@ tfoot .col-name {
   border-right: 2px solid #475569;
 }
 
+.report-table tr.report-cid-row td {
+  font-weight: 700;
+}
+
 .report-table tr.report-tracked-end td,
 .report-table tr.report-pair-end td {
   border-bottom: 3px double #475569;

@@ -376,12 +376,12 @@ function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
         ''                                          // O: pes
       ];
 
+      const isRowBold = Boolean(String(cidPid || '').trim());
       for (let c = 1; c <= TOTAL_COLS; c++) {
         const l = c === 1 ? 'medium' : (c === 5 ? 'medium' : 'thin');
         const r = (c === 4 || c === 15) ? 'medium' : 'thin';
         const h = c === 1 ? 'right' : (c === 2 ? 'left' : 'center');
-        const isBold = c === 3 && Boolean(cidPid);
-        const styleId = reg.getStyleId({ fontId: isBold ? 1 : 0, l, r, t: 'thin', bt, h });
+        const styleId = reg.getStyleId({ fontId: isRowBold ? 1 : 0, l, r, t: 'thin', bt, h });
         cells.push(cellXml(c, rowNum, vals[c - 1], styleId));
       }
     } else {

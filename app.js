@@ -962,6 +962,7 @@ function openReportModal() {
     const pomer = emp.pomer || 'HPP';
     const premie = (emp.premie || '').toUpperCase();
     const tr = document.createElement('tr');
+    if (cidPid) tr.classList.add('report-cid-row');
     if (emp.tracked) {
       if (idx === trackedCount - 1) tr.classList.add('report-tracked-end');
     } else {
