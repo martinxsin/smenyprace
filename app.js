@@ -1451,6 +1451,41 @@ function initApp() {
       if (dialog) dialog.close();
     });
   });
+
+  checkForAppUpdate();
+}
+
+/**
+ * Zkontroluje version.json bez mezipaměti – pokud je na GitHub Pages novější verze,
+ * automaticky jednou obnoví stránku s čerstvými soubory (bez nutnosti Ctrl+Shift+R).
+ */
+function checkForAppUpdate() {
+  if (typeof window === 'undefined' || !window.fetch || location.protocol === 'file:') return;
+
+  // Vyčistit dočasný cache-busting parametr z URL, aby adresa zůstala čistá
+  try {
+    const url = new URL(location.href);
+    if (url.searchParams.has('_v')) {
+      url.searchParams.delete('_v');
+      history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+  } catch (_) {}
+
+  const currentVer = window.__APP_VERSION__;
+  if (!currentVer || currentVer === 'dev') return;
+
+  fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      const remoteVer = data && data.version;
+      if (!remoteVer || remoteVer === currentVer) return;
+      if (sessionStorage.getItem('smenyprace_reloaded_ver') === remoteVer) return;
+      sessionStorage.setItem('smenyprace_reloaded_ver', remoteVer);
+      const nextUrl = new URL(location.href);
+      nextUrl.searchParams.set('_v', remoteVer);
+      location.replace(nextUrl.toString());
+    })
+    .catch(() => {});
 }
 
 if (typeof document !== 'undefined') {
