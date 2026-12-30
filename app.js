@@ -29,7 +29,9 @@ function createDemoState() {
     { id: 'e5', code: '10301', name: 'Procházka Marek', duchod: false, team: 'C' },
     { id: 'e6', code: '10302', name: 'Kučerová Eva', duchod: false, team: 'C' },
     { id: 'e7', code: '10401', name: 'Veselý Jakub', duchod: false, team: 'D' },
-    { id: 'e8', code: '10402', name: 'Horáková Petra', duchod: true, team: 'D' }
+    { id: 'e8', code: '10402', name: 'Horáková Petra', duchod: true, team: 'D' },
+    { id: 'e9', code: '10501', name: 'Králová Tereza', duchod: false, team: 'R' },
+    { id: 'e10', code: '10502', name: 'Beneš Ondřej', duchod: false, team: 'R' }
   ];
 
   const cal = getMonthCalendar(year, monthIndex);
@@ -38,10 +40,20 @@ function createDemoState() {
 
   employees.forEach((emp) => {
     const row = {};
-    const offset = teamOffsets[emp.team] || 0;
-    for (let d = 1; d <= cal.daysInMonth; d++) {
-      const val = ROTATION_8[(d - 1 + offset) % 8];
-      if (val) row[d] = val;
+    if (emp.team === 'R') {
+      // Třetí člověk na ranní směny ve všední dny (mimo víkendy a svátky): Po–St / Čt–Pá
+      const dows = emp.id === 'e9' ? [1, 2, 3] : [4, 5];
+      cal.days.forEach((d) => {
+        if (!d.isWeekend && !d.isHoliday && dows.includes(d.dow)) {
+          row[d.day] = 'R';
+        }
+      });
+    } else {
+      const offset = teamOffsets[emp.team] || 0;
+      for (let d = 1; d <= cal.daysInMonth; d++) {
+        const val = ROTATION_8[(d - 1 + offset) % 8];
+        if (val) row[d] = val;
+      }
     }
     shifts[emp.id] = row;
   });
@@ -56,6 +68,7 @@ function createDemoState() {
       shiftHours: 12,
       nightHours: 8,
       contractHoursPerDay: 7.5,
+      targetStaffWeekdayDay: 3,
       targetStaffPerShift: 2
     },
     employees,
@@ -102,13 +115,17 @@ function calculateMonthStats(monthData, employees, settings) {
   const shiftH = Number(settings.shiftHours) || 12;
   const nightH = Number(settings.nightHours) || 8;
   const contractH = Number(settings.contractHoursPerDay) || 7.5;
-  const targetStaff = Number(settings.targetStaffPerShift) || 2;
+  const targetOther = Number(settings.targetStaffPerShift) || 2;
+  const targetWeekdayDay = Number(settings.targetStaffWeekdayDay) || 3;
 
   const baselineHours = Math.round(cal.workdaysCount * contractH * 100) / 100;
   const baselineShifts = Math.round(baselineHours / shiftH);
 
   const dailyR = Array(cal.daysInMonth).fill(0);
   const dailyN = Array(cal.daysInMonth).fill(0);
+  // Ve všední den bez svátku jsou na ranní 3 lidé, o víkendech/svátcích a na všech nočních po 2 lidech
+  const dailyTargetR = cal.days.map((d) => (!d.isWeekend && !d.isHoliday ? targetWeekdayDay : targetOther));
+  const dailyTargetN = cal.days.map(() => targetOther);
 
   const byEmployee = {};
   const totals = {
@@ -192,12 +209,14 @@ function calculateMonthStats(monthData, employees, settings) {
     totals.sickDays += neCount;
   });
 
-  // Očekávané měsíční hodiny pro cílové obsazení (např. 2 lidé na R a 2 na N = 2 × 2 = 4 směny/den)
+  // Očekávané měsíční hodiny podle denního cílového obsazení (3× R ve všední dny, 2× vše ostatní)
+  const expectedRShifts = dailyTargetR.reduce((sum, n) => sum + n, 0);
+  const expectedNShifts = dailyTargetN.reduce((sum, n) => sum + n, 0);
   const expected = {
-    hoursTotal: Math.round(cal.daysInMonth * shiftH * targetStaff * 2 * 100) / 100,
-    hoursNight: Math.round(cal.daysInMonth * nightH * targetStaff * 100) / 100,
-    hoursHoliday: Math.round(cal.holidaysCount * 24 * targetStaff * 100) / 100,
-    hoursWeekend: Math.round(cal.weekendDaysCount * 24 * targetStaff * 100) / 100
+    hoursTotal: Math.round((expectedRShifts + expectedNShifts) * shiftH * 100) / 100,
+    hoursNight: Math.round(expectedNShifts * nightH * 100) / 100,
+    hoursHoliday: Math.round(cal.holidaysCount * 24 * targetOther * 100) / 100,
+    hoursWeekend: Math.round(cal.weekendDaysCount * 24 * targetOther * 100) / 100
   };
 
   return {
@@ -206,6 +225,8 @@ function calculateMonthStats(monthData, employees, settings) {
     baselineShifts,
     dailyR,
     dailyN,
+    dailyTargetR,
+    dailyTargetN,
     byEmployee,
     totals,
     expected
@@ -213,17 +234,58 @@ function calculateMonthStats(monthData, employees, settings) {
 }
 
 /**
- * Odvodí navazující rotaci (2R-2N-4V) z posledních 8 dnů předchozího měsíce.
+ * Odvodí navazující směny z předchozího měsíce:
+ * - Pro směnové pracovníky naváže 8denní cyklus (2R–2N–4V).
+ * - Pro všední ranní posily (jen R ve všední dny) naváže jejich dny v týdnu mimo víkendy a svátky.
  */
-function inferNextMonthShifts(prevMonthData, employees, nextDaysInMonth) {
+function inferNextMonthShifts(prevMonthData, employees, nextCalOrDays) {
   const result = {};
   if (!prevMonthData || !prevMonthData.shifts) return result;
-  const prevCal = getMonthCalendar(prevMonthData.year, prevMonthData.monthIndex);
+  const prevCal = getMonthCalendar(prevMonthData.year, prevMonthData.monthIndex, prevMonthData.overrides || {});
   const lastDay = prevCal.daysInMonth;
+  const nextCal = typeof nextCalOrDays === 'object' && nextCalOrDays.days
+    ? nextCalOrDays
+    : getMonthCalendar(
+        getAdjacentMonth(prevMonthData.year, prevMonthData.monthIndex, 1).year,
+        getAdjacentMonth(prevMonthData.year, prevMonthData.monthIndex, 1).monthIndex
+      );
+  const nextDaysInMonth = nextCal.daysInMonth;
 
   employees.forEach((emp) => {
     const prevRow = prevMonthData.shifts[emp.id] || {};
-    // Najít nejlepší shodu s 8denním cyklem podle posledních 8 dnů
+    let hasNight = false;
+    let hasWeekdayR = false;
+    const dowCounts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    const dowTotals = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+
+    prevCal.days.forEach((d) => {
+      const v = prevRow[d.day] || '';
+      if (v === 'N' || v === 'RN') hasNight = true;
+      if (!d.isWeekend && !d.isHoliday) {
+        dowTotals[d.dow]++;
+        if (v === 'R') {
+          hasWeekdayR = true;
+          dowCounts[d.dow]++;
+        }
+      }
+    });
+
+    // 1. Všední ranní posila (nikdy nešla noční, pracovala R ve všední dny)
+    if (!hasNight && hasWeekdayR) {
+      const activeDows = [1, 2, 3, 4, 5].filter((dow) => dowTotals[dow] > 0 && dowCounts[dow] / dowTotals[dow] >= 0.5);
+      const nextRow = {};
+      if (activeDows.length) {
+        nextCal.days.forEach((d) => {
+          if (!d.isWeekend && !d.isHoliday && activeDows.includes(d.dow)) {
+            nextRow[d.day] = 'R';
+          }
+        });
+      }
+      result[emp.id] = nextRow;
+      return;
+    }
+
+    // 2. Směnový 8denní cyklus (2R–2N–4V) podle posledních 8 dnů
     let bestOffset = -1;
     let bestScore = -1;
     let hasAnyShift = false;
@@ -282,6 +344,9 @@ function loadState() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.months && parsed.employees && parsed.settings) {
+        if (parsed.settings.targetStaffWeekdayDay === undefined) {
+          parsed.settings.targetStaffWeekdayDay = 3;
+        }
         return parsed;
       }
     }
@@ -326,7 +391,7 @@ function ensureMonthExists(year, monthIndex, continueRotation = false) {
     const prevKey = `${prev.year}-${String(prev.monthIndex + 1).padStart(2, '0')}`;
     const cal = getMonthCalendar(year, monthIndex);
     const shifts = continueRotation && state.months[prevKey]
-      ? inferNextMonthShifts(state.months[prevKey], state.employees, cal.daysInMonth)
+      ? inferNextMonthShifts(state.months[prevKey], state.employees, cal)
       : {};
 
     state.months[key] = {
@@ -502,9 +567,8 @@ function renderTable(monthData, stats) {
 
   // --- TFOOT (Ranní / Noční obsazenost + kontrolní součty) ---
   tfoot.innerHTML = '';
-  const target = Number(state.settings.targetStaffPerShift) || 2;
 
-  const buildStaffRow = (label, dailyCounts, summaryCells, summaryLabel) => {
+  const buildStaffRow = (label, dailyCounts, dailyTargets, summaryCells, summaryLabel) => {
     const tr = document.createElement('tr');
     const tdEmpty = document.createElement('td');
     tdEmpty.className = 'col-code';
@@ -519,13 +583,14 @@ function renderTable(monthData, stats) {
       const td = document.createElement('td');
       const prevIsW = idx > 0 && cal.days[idx - 1].isWeekend;
       const weekEdge = idx > 0 && cal.days[idx].isWeekend !== prevIsW ? ' week-edge-left' : '';
+      const dayTarget = dailyTargets[idx];
       let cls = 'col-day' + weekEdge;
-      if (cnt < target) cls += ' staff-low';
-      else if (cnt > target) cls += ' staff-high';
+      if (cnt < dayTarget) cls += ' staff-low';
+      else if (cnt > dayTarget) cls += ' staff-high';
       else cls += ' staff-ok';
       td.className = cls;
       td.textContent = cnt;
-      td.title = `${label} ${idx + 1}.: ${cnt} (cíl ${target})`;
+      td.title = `${label} ${idx + 1}.: ${cnt} (cíl ${dayTarget})`;
       tr.appendChild(td);
     });
 
@@ -550,6 +615,7 @@ function renderTable(monthData, stats) {
   tfoot.appendChild(buildStaffRow(
     'Ranní',
     stats.dailyR,
+    stats.dailyTargetR,
     [
       { text: formatNum(stats.totals.hoursTotal), title: 'Součet všech hodin (Je)' },
       { text: formatNum(stats.totals.hoursNight), title: 'Součet nočních hodin (Je)' },
@@ -562,6 +628,7 @@ function renderTable(monthData, stats) {
   tfoot.appendChild(buildStaffRow(
     'Noční',
     stats.dailyN,
+    stats.dailyTargetN,
     [
       { text: formatNum(stats.expected.hoursTotal), title: 'Očekávané hodiny celkem (Má být)' },
       { text: formatNum(stats.expected.hoursNight), title: 'Očekávané noční hodiny (Má být)' },
@@ -839,6 +906,7 @@ function openSettingsModal() {
   document.getElementById('set-shift-hours').value = state.settings.shiftHours;
   document.getElementById('set-night-hours').value = state.settings.nightHours;
   document.getElementById('set-contract-hours').value = state.settings.contractHoursPerDay;
+  document.getElementById('set-target-weekday-day').value = state.settings.targetStaffWeekdayDay ?? 3;
   document.getElementById('set-target-staff').value = state.settings.targetStaffPerShift;
   document.getElementById('modal-settings').showModal();
 }
@@ -1038,6 +1106,7 @@ function initApp() {
     state.settings.shiftHours = Number(document.getElementById('set-shift-hours').value) || 12;
     state.settings.nightHours = Number(document.getElementById('set-night-hours').value) || 8;
     state.settings.contractHoursPerDay = Number(document.getElementById('set-contract-hours').value) || 7.5;
+    state.settings.targetStaffWeekdayDay = Number(document.getElementById('set-target-weekday-day').value) || 3;
     state.settings.targetStaffPerShift = Number(document.getElementById('set-target-staff').value) || 2;
     saveState();
     renderAll();
@@ -1058,6 +1127,9 @@ function initApp() {
         const parsed = JSON.parse(reader.result);
         if (!parsed.months || !parsed.employees || !parsed.settings) {
           throw new Error('Neplatný formát zálohy.');
+        }
+        if (parsed.settings.targetStaffWeekdayDay === undefined) {
+          parsed.settings.targetStaffWeekdayDay = 3;
         }
         state = parsed;
         saveState();
