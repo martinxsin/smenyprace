@@ -783,7 +783,7 @@ tfoot .col-name {
 
 /* Seznam zaměstnanců */
 .modal-emp {
-  max-width: 580px;
+  max-width: 720px;
 }
 
 .emp-list {
@@ -795,9 +795,19 @@ tfoot .col-name {
 
 .emp-row {
   display: grid;
-  grid-template-columns: 48px 66px 1fr 66px 62px 28px;
+  grid-template-columns: 48px 64px 1fr 66px 66px 58px 64px 28px;
   gap: 6px;
   align-items: center;
+}
+
+.emp-row select {
+  padding: 5px 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 12px;
+  background: var(--surface);
+  color: var(--text);
 }
 
 .move-btns {
@@ -854,6 +864,10 @@ tfoot .col-name {
 }
 
 /* Tabulka výkazu */
+.modal-wide {
+  max-width: 960px;
+}
+
 .report-table {
   width: 100%;
   border-collapse: collapse;
@@ -864,13 +878,21 @@ tfoot .col-name {
 .report-table th,
 .report-table td {
   border: 1px solid var(--border);
-  padding: 6px 8px;
+  padding: 5px 7px;
   text-align: center;
 }
 
 .report-table th {
   background: var(--surface-subtle);
   font-weight: 700;
+}
+
+.report-table .grp-right {
+  border-right: 2px solid #475569;
+}
+
+.report-table tr.report-tracked-end td {
+  border-bottom: 2px solid #475569;
 }
 
 .report-table tfoot td {

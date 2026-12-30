@@ -37,6 +37,7 @@
         </div>
         <button id="btn-employees" class="btn btn-outline btn-sm">Lidé</button>
         <button id="btn-report" class="btn btn-outline btn-sm">Výkaz</button>
+        <button id="btn-export-xlsx-top" class="btn btn-outline btn-sm" title="Stáhnout výkaz jako Excel (.xlsx)">Excel (.xlsx)</button>
         <button id="btn-print-schedule" class="btn btn-outline btn-sm">Tisk</button>
         <button id="btn-settings" class="btn btn-outline btn-sm" title="Nastavení parametrů a záloha">Nastavení</button>
       </div>
@@ -149,16 +150,30 @@
           <table class="report-table" id="report-table">
             <thead>
               <tr>
-                <th>sl.č.</th>
-                <th class="ta-left">Jméno</th>
-                <th>Důchod</th>
-                <th>Prac. dny</th>
-                <th>Celkem</th>
-                <th>Noc</th>
-                <th>Víkend</th>
-                <th>Svátek</th>
-                <th>Dovolená</th>
-                <th>Nemoc</th>
+                <th>osobní</th>
+                <th class="ta-left">jméno</th>
+                <th>ČID</th>
+                <th class="grp-right">poměr</th>
+                <th>hodiny</th>
+                <th colspan="3" class="grp-right">hodiny</th>
+                <th class="grp-right"></th>
+                <th colspan="5">dny</th>
+              </tr>
+              <tr>
+                <th>číslo</th>
+                <th class="ta-left">příjmení</th>
+                <th>PID</th>
+                <th class="grp-right"></th>
+                <th>celkem</th>
+                <th>noční</th>
+                <th>SO+NE</th>
+                <th class="grp-right">svátek</th>
+                <th class="grp-right">prémie</th>
+                <th>dovolená</th>
+                <th>PND</th>
+                <th>§</th>
+                <th>NV</th>
+                <th>A</th>
               </tr>
             </thead>
             <tbody id="report-body"></tbody>
@@ -167,8 +182,9 @@
         </div>
       </div>
       <div class="modal-foot no-print">
+        <button type="button" class="btn btn-primary" id="btn-export-xlsx">Stáhnout Excel (.xlsx)</button>
         <button type="button" class="btn btn-outline" id="btn-export-csv">Stáhnout CSV</button>
-        <button type="button" class="btn btn-primary" id="btn-print-report">Vytisknout výkaz</button>
+        <button type="button" class="btn btn-outline" id="btn-print-report">Vytisknout výkaz</button>
         <button type="button" class="btn btn-outline" data-close>Zavřít</button>
       </div>
     </div>
@@ -233,6 +249,24 @@
 
         <hr class="divider">
 
+        <div class="section-label">Hlavička výstupu v Excelu (volitelné)</div>
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Firma / hlavička vlevo (A1)</span>
+            <input type="text" id="set-excel-h1" placeholder="např. Název agentury s.r.o.">
+          </label>
+          <label class="field">
+            <span>Hlavička uprostřed (F1)</span>
+            <input type="text" id="set-excel-h2" placeholder="volitelné">
+          </label>
+          <label class="field">
+            <span>Měsíční fakturace v Kč (K2)</span>
+            <input type="text" id="set-monthly-billing" placeholder="volitelné">
+          </label>
+        </div>
+
+        <hr class="divider">
+
         <div class="backup-section">
           <div class="section-label">Data v prohlížeči (bez databáze)</div>
           <p class="field-help">Všechny změny se automaticky ukládají do tohoto prohlížeče. Pro přenos na jiné zařízení si můžeš stáhnout zálohu.</p>
@@ -254,6 +288,7 @@
   </dialog>
 
   <script src="calendar.js"></script>
+  <script src="xlsx-export.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

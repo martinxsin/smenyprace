@@ -22,17 +22,17 @@ function createDemoState() {
   const monthIndex = now.getMonth();
 
   const employees = [
-    { id: 'e0', code: '10001', name: 'Fiala Jan', duchod: false, tracked: true },
-    { id: 'e1', code: '10101', name: 'Nováková Jana', duchod: false, team: 'A' },
-    { id: 'e2', code: '10102', name: 'Svoboda Petr', duchod: false, team: 'A' },
-    { id: 'e3', code: '10201', name: 'Dvořáková Lucie', duchod: false, team: 'B' },
-    { id: 'e4', code: '10202', name: 'Černý Tomáš', duchod: false, team: 'B' },
-    { id: 'e5', code: '10301', name: 'Procházka Marek', duchod: false, team: 'C' },
-    { id: 'e6', code: '10302', name: 'Kučerová Eva', duchod: false, team: 'C' },
-    { id: 'e7', code: '10401', name: 'Veselý Jakub', duchod: false, team: 'D' },
-    { id: 'e8', code: '10402', name: 'Horáková Petra', duchod: true, team: 'D' },
-    { id: 'e9', code: '10501', name: 'Králová Tereza', duchod: false, team: 'R' },
-    { id: 'e10', code: '10502', name: 'Beneš Ondřej', duchod: false, team: 'R' }
+    { id: 'e0', code: '10001', name: 'Fiala Jan', duchodType: '', pomer: 'HPP', premie: 'vs', tracked: true },
+    { id: 'e1', code: '10101', name: 'Nováková Jana', duchodType: '', pomer: 'HPP', premie: 'vs', team: 'A' },
+    { id: 'e2', code: '10102', name: 'Svoboda Petr', duchodType: '', pomer: 'HPP', premie: '', team: 'A' },
+    { id: 'e3', code: '10201', name: 'Dvořáková Lucie', duchodType: '', pomer: 'HPP', premie: '', team: 'B' },
+    { id: 'e4', code: '10202', name: 'Černý Tomáš', duchodType: '', pomer: 'HPP', premie: '', team: 'B' },
+    { id: 'e5', code: '10301', name: 'Procházka Marek', duchodType: '', pomer: 'HPP', premie: 'vs', team: 'C' },
+    { id: 'e6', code: '10302', name: 'Kučerová Eva', duchodType: '', pomer: 'HPP', premie: '', team: 'C' },
+    { id: 'e7', code: '10401', name: 'Veselý Jakub', duchodType: '', pomer: 'HPP', premie: '', team: 'D' },
+    { id: 'e8', code: '10402', name: 'Horáková Petra', duchodType: 'ČID', pomer: 'HPP', premie: '', team: 'D' },
+    { id: 'e9', code: '10501', name: 'Králová Tereza', duchodType: '', pomer: 'HPP', premie: '', team: 'R' },
+    { id: 'e10', code: '10502', name: 'Beneš Ondřej', duchodType: '', pomer: 'HPP', premie: '', team: 'R' }
   ];
 
   const cal = getMonthCalendar(year, monthIndex);
@@ -78,7 +78,10 @@ function createDemoState() {
       nightHours: 8,
       contractHoursPerDay: 7.5,
       targetStaffWeekdayDay: 3,
-      targetStaffPerShift: 2
+      targetStaffPerShift: 2,
+      excelHeader1: '',
+      excelHeader2: '',
+      monthlyBilling: ''
     },
     employees,
     activeMonthKey: cal.monthKey,
@@ -92,6 +95,11 @@ function createDemoState() {
       }
     }
   };
+}
+
+function getEmpDuchodType(emp) {
+  if (emp.duchodType !== undefined) return emp.duchodType;
+  return emp.duchod ? 'ČID' : '';
 }
 
 /**
@@ -558,7 +566,8 @@ function renderTable(monthData, stats) {
     tdName.className = 'col-name';
     tdName.title = emp.tracked ? `${emp.name} (sledovaný – 1. řádek)` : emp.name;
     const star = emp.tracked ? '<span class="emp-tracked-tag" title="Sledovaný zaměstnanec">★</span>' : '';
-    const duchod = emp.duchod ? '<span class="emp-duchod-tag" title="Důchod">Důch.</span>' : '';
+    const duchodLabel = getEmpDuchodType(emp);
+    const duchod = duchodLabel ? `<span class="emp-duchod-tag" title="${escapeAttr(duchodLabel)}">${escapeHtml(duchodLabel)}</span>` : '';
     tdName.innerHTML = star + escapeHtml(emp.name) + duchod;
     tr.appendChild(tdName);
 
@@ -801,6 +810,7 @@ function openReportModal() {
   const monthData = getActiveMonth();
   const ordered = getOrderedEmployees(state.employees);
   const stats = calculateMonthStats(monthData, ordered, state.settings);
+  const trackedCount = ordered.filter((e) => e.tracked).length;
 
   document.getElementById('report-subtitle').textContent =
     `${stats.cal.label} · ${state.settings.objectName} · Pracovních dnů: ${stats.cal.workdaysCount}`;
@@ -811,22 +821,30 @@ function openReportModal() {
   const tbody = document.getElementById('report-body');
   tbody.innerHTML = '';
 
-  const fmtDash = (v) => (v === 0 ? '--' : formatNum(v));
-
   ordered.forEach((emp, idx) => {
     const st = stats.byEmployee[emp.id];
+    const cidPid = getEmpDuchodType(emp);
+    const pomer = emp.pomer || 'HPP';
+    const premie = emp.premie || '';
     const tr = document.createElement('tr');
+    if (emp.tracked && idx === trackedCount - 1) {
+      tr.classList.add('report-tracked-end');
+    }
     tr.innerHTML = `
-      <td>${escapeHtml(emp.code || '')}</td>
-      <td class="ta-left">${escapeHtml(shortenName(emp.name))}</td>
-      <td>${emp.duchod ? 'Ano' : '--'}</td>
-      <td>${idx === 0 ? stats.cal.workdaysCount : ''}</td>
-      <td>${fmtDash(st.hoursTotal)}</td>
-      <td>${fmtDash(st.hoursNight)}</td>
-      <td>${fmtDash(st.hoursWeekend)}</td>
-      <td>${fmtDash(st.hoursHoliday)}</td>
-      <td>${fmtDash(st.vacationDays)}</td>
-      <td>${fmtDash(st.sickDays)}</td>
+      <td style="text-align:right">${escapeHtml(emp.code || '')}</td>
+      <td class="ta-left">${escapeHtml(emp.name || '')}</td>
+      <td><strong>${escapeHtml(cidPid)}</strong></td>
+      <td class="grp-right">${escapeHtml(pomer)}</td>
+      <td>${formatNum(st.hoursTotal)}</td>
+      <td>${formatNum(st.hoursNight)}</td>
+      <td>${formatNum(st.hoursWeekend)}</td>
+      <td class="grp-right">${formatNum(st.hoursHoliday)}</td>
+      <td class="grp-right">${escapeHtml(premie)}</td>
+      <td>${st.vacationDays > 0 ? st.vacationDays : ''}</td>
+      <td>${st.sickDays > 0 ? st.sickDays : ''}</td>
+      <td></td>
+      <td></td>
+      <td></td>
     `;
     tbody.appendChild(tr);
   });
@@ -836,17 +854,33 @@ function openReportModal() {
       <td></td>
       <td class="ta-left">CELKEM</td>
       <td></td>
-      <td>${stats.cal.workdaysCount}</td>
+      <td class="grp-right"></td>
       <td>${formatNum(stats.totals.hoursTotal)}</td>
       <td>${formatNum(stats.totals.hoursNight)}</td>
       <td>${formatNum(stats.totals.hoursWeekend)}</td>
-      <td>${formatNum(stats.totals.hoursHoliday)}</td>
-      <td>${formatNum(stats.totals.vacationDays)}</td>
-      <td>${formatNum(stats.totals.sickDays)}</td>
+      <td class="grp-right">${formatNum(stats.totals.hoursHoliday)}</td>
+      <td class="grp-right"></td>
+      <td>${stats.totals.vacationDays > 0 ? stats.totals.vacationDays : ''}</td>
+      <td>${stats.totals.sickDays > 0 ? stats.totals.sickDays : ''}</td>
+      <td></td>
+      <td></td>
+      <td></td>
     </tr>
   `;
 
   document.getElementById('modal-report').showModal();
+}
+
+function exportReportXlsx() {
+  const monthData = getActiveMonth();
+  const ordered = getOrderedEmployees(state.employees);
+  const stats = calculateMonthStats(monthData, ordered, state.settings);
+  const bytes = buildReportXlsxBytes(monthData, ordered, stats, state.settings);
+  downloadFile(
+    `vykaz_${stats.cal.monthKey}.xlsx`,
+    bytes,
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
 }
 
 function exportReportCsv() {
@@ -855,31 +889,35 @@ function exportReportCsv() {
   const stats = calculateMonthStats(monthData, ordered, state.settings);
   const sep = ';';
   const rows = [
-    ['sl.č.', 'Jméno', 'Důchod', 'Prac. dny', 'Celkem (h)', 'Noc (h)', 'Víkend (h)', 'Svátek (h)', 'Dovolená (dny)', 'Nemoc (dny)']
+    ['osobní číslo', 'jméno příjmení', 'ČID/PID', 'poměr', 'hodiny celkem', 'noční', 'SO+NE', 'svátek', 'prémie', 'dovolená', 'PND', '§', 'NV', 'A']
   ];
-  ordered.forEach((emp, idx) => {
+  ordered.forEach((emp) => {
     const st = stats.byEmployee[emp.id];
     rows.push([
       emp.code || '',
-      shortenName(emp.name),
-      emp.duchod ? 'Ano' : '',
-      idx === 0 ? stats.cal.workdaysCount : '',
+      emp.name || '',
+      getEmpDuchodType(emp),
+      emp.pomer || 'HPP',
       formatNum(st.hoursTotal),
       formatNum(st.hoursNight),
       formatNum(st.hoursWeekend),
       formatNum(st.hoursHoliday),
-      st.vacationDays,
-      st.sickDays
+      emp.premie || '',
+      st.vacationDays > 0 ? st.vacationDays : '',
+      st.sickDays > 0 ? st.sickDays : '',
+      '', '', ''
     ]);
   });
   rows.push([
-    '', 'CELKEM', '', stats.cal.workdaysCount,
+    '', 'CELKEM', '', '',
     formatNum(stats.totals.hoursTotal),
     formatNum(stats.totals.hoursNight),
     formatNum(stats.totals.hoursWeekend),
     formatNum(stats.totals.hoursHoliday),
-    stats.totals.vacationDays,
-    stats.totals.sickDays
+    '',
+    stats.totals.vacationDays > 0 ? stats.totals.vacationDays : '',
+    stats.totals.sickDays > 0 ? stats.totals.sickDays : '',
+    '', '', ''
   ]);
 
   const csv = '\uFEFF' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(sep)).join('\r\n');
@@ -895,6 +933,8 @@ function createEmployeeEditorRow(emp) {
   const row = document.createElement('div');
   row.className = 'emp-row';
   row.dataset.id = emp.id;
+  const dt = getEmpDuchodType(emp);
+  const pm = emp.pomer || 'HPP';
   row.innerHTML = `
     <div class="move-btns">
       <button type="button" class="move-btn emp-up" title="Posunout nahoru">↑</button>
@@ -902,8 +942,18 @@ function createEmployeeEditorRow(emp) {
     </div>
     <input type="text" class="emp-code" value="${escapeAttr(emp.code || '')}" placeholder="10101">
     <input type="text" class="emp-name" value="${escapeAttr(emp.name || '')}" placeholder="Příjmení Jméno">
+    <select class="emp-duchod-type" title="ČID / PID">
+      <option value=""${dt === '' ? ' selected' : ''}>—</option>
+      <option value="ČID"${dt === 'ČID' ? ' selected' : ''}>ČID</option>
+      <option value="PID"${dt === 'PID' ? ' selected' : ''}>PID</option>
+    </select>
+    <select class="emp-pomer" title="Pracovní poměr">
+      <option value="HPP"${pm === 'HPP' ? ' selected' : ''}>HPP</option>
+      <option value="DPP"${pm === 'DPP' ? ' selected' : ''}>DPP</option>
+      <option value="DPČ"${pm === 'DPČ' ? ' selected' : ''}>DPČ</option>
+    </select>
+    <input type="text" class="emp-premie" value="${escapeAttr(emp.premie || '')}" placeholder="vs">
     <label title="Oddělit na 1. řádek ke sledování"><input type="checkbox" class="emp-tracked"${emp.tracked ? ' checked' : ''}> ★ 1. ř.</label>
-    <label><input type="checkbox" class="emp-duchod"${emp.duchod ? ' checked' : ''}> Ano</label>
     <button type="button" class="icon-btn emp-del" title="Odebrat">✕</button>
   `;
   row.querySelector('.emp-up').onclick = () => {
@@ -926,7 +976,7 @@ function renderEmployeesEditor(list) {
   const wrap = document.getElementById('employees-list');
   wrap.innerHTML = `
     <div class="emp-row emp-row-head">
-      <span>Pořadí</span><span>sl.č.</span><span>Jméno</span><span>Sledovat</span><span>Důchod</span><span></span>
+      <span>Pořadí</span><span>Os. č.</span><span>Jméno příjmení</span><span>ČID/PID</span><span>Poměr</span><span>Prémie</span><span>Sledovat</span><span></span>
     </div>
   `;
   list.forEach((emp) => {
@@ -940,12 +990,16 @@ function saveEmployeesFromModal() {
   rows.forEach((row) => {
     const name = row.querySelector('.emp-name').value.trim();
     if (!name) return;
+    const duchodType = row.querySelector('.emp-duchod-type').value;
     updated.push({
       id: row.dataset.id,
       code: row.querySelector('.emp-code').value.trim(),
       name,
-      tracked: row.querySelector('.emp-tracked').checked,
-      duchod: row.querySelector('.emp-duchod').checked
+      duchodType,
+      duchod: Boolean(duchodType),
+      pomer: row.querySelector('.emp-pomer').value || 'HPP',
+      premie: row.querySelector('.emp-premie').value.trim(),
+      tracked: row.querySelector('.emp-tracked').checked
     });
   });
   if (!updated.length) {
@@ -965,6 +1019,9 @@ function openSettingsModal() {
   document.getElementById('set-contract-hours').value = state.settings.contractHoursPerDay;
   document.getElementById('set-target-weekday-day').value = state.settings.targetStaffWeekdayDay ?? 3;
   document.getElementById('set-target-staff').value = state.settings.targetStaffPerShift;
+  document.getElementById('set-excel-h1').value = state.settings.excelHeader1 || '';
+  document.getElementById('set-excel-h2').value = state.settings.excelHeader2 || '';
+  document.getElementById('set-monthly-billing').value = state.settings.monthlyBilling || '';
   document.getElementById('modal-settings').showModal();
 }
 
@@ -1121,6 +1178,7 @@ function initApp() {
 
   // Tlačítka v horní liště
   document.getElementById('btn-report').addEventListener('click', openReportModal);
+  document.getElementById('btn-export-xlsx-top').addEventListener('click', exportReportXlsx);
   document.getElementById('btn-employees').addEventListener('click', openEmployeesModal);
   document.getElementById('btn-settings').addEventListener('click', openSettingsModal);
 
@@ -1135,6 +1193,7 @@ function initApp() {
     setTimeout(() => document.body.classList.remove('printing-report'), 300);
   });
 
+  document.getElementById('btn-export-xlsx').addEventListener('click', exportReportXlsx);
   document.getElementById('btn-export-csv').addEventListener('click', exportReportCsv);
 
   // Zaměstnanci
@@ -1144,8 +1203,10 @@ function initApp() {
       id: 'e_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
       code: '',
       name: '',
-      tracked: false,
-      duchod: false
+      duchodType: '',
+      pomer: 'HPP',
+      premie: '',
+      tracked: false
     });
     wrap.appendChild(row);
     row.querySelector('.emp-name').focus();
@@ -1157,8 +1218,10 @@ function initApp() {
       id: 'e_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
       code: '',
       name: '',
-      tracked: true,
-      duchod: false
+      duchodType: '',
+      pomer: 'HPP',
+      premie: '',
+      tracked: true
     });
     const firstDataRow = wrap.querySelector('.emp-row[data-id]');
     if (firstDataRow) wrap.insertBefore(row, firstDataRow);
@@ -1177,6 +1240,9 @@ function initApp() {
     state.settings.contractHoursPerDay = Number(document.getElementById('set-contract-hours').value) || 7.5;
     state.settings.targetStaffWeekdayDay = Number(document.getElementById('set-target-weekday-day').value) || 3;
     state.settings.targetStaffPerShift = Number(document.getElementById('set-target-staff').value) || 2;
+    state.settings.excelHeader1 = document.getElementById('set-excel-h1').value.trim();
+    state.settings.excelHeader2 = document.getElementById('set-excel-h2').value.trim();
+    state.settings.monthlyBilling = document.getElementById('set-monthly-billing').value.trim();
     saveState();
     renderAll();
     document.getElementById('modal-settings').close();
