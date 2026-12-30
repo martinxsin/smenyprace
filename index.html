@@ -35,6 +35,11 @@
 
       <div class="topbar-right">
         <span class="save-badge" id="save-status" aria-live="polite">Uloženo v prohlížeči</span>
+        <button id="btn-cloud-signin" class="btn btn-outline btn-sm" title="Přihlásit se Google účtem pro sdílenou synchronizaci">Přihlásit (Google)</button>
+        <div id="cloud-user-chip" class="cloud-user-chip" hidden>
+          <span id="cloud-user-email" class="cloud-user-email"></span>
+          <button id="btn-cloud-signout" class="cloud-signout-btn" title="Odhlásit z Google účtu">Odhlásit</button>
+        </div>
         <div class="segmented" role="group" aria-label="Režim součtů">
           <button id="mode-hours" class="seg-btn active" data-mode="hours">Hodiny</button>
           <button id="mode-shifts" class="seg-btn" data-mode="shifts">Směny</button>
@@ -301,8 +306,12 @@
     </form>
   </dialog>
 
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore-compat.js"></script>
   <script src="calendar.js?v=dev"></script>
   <script src="xlsx-export.js?v=dev"></script>
+  <script src="firebase-sync.js?v=dev"></script>
   <script src="app.js?v=dev"></script>
 </body>
 </html>

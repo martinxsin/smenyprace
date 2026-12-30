@@ -414,12 +414,17 @@ function loadState() {
   return demo;
 }
 
-function saveState(nextState = state, showFeedback = true) {
+function saveState(nextState = state, showFeedback = true, skipCloud = false) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
-    if (showFeedback) {
+    const cloudActive = typeof CloudSync !== 'undefined' && CloudSync.isSignedIn() && CloudSync.hasAccess();
+
+    if (!skipCloud && cloudActive) {
+      CloudSync.scheduleSave(nextState);
+    } else if (showFeedback) {
       const badge = document.getElementById('save-status');
       if (badge) {
+        badge.classList.remove('status-busy', 'status-warn');
         badge.textContent = 'Uloženo ✓';
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => {
@@ -1596,6 +1601,59 @@ function initApp() {
       if (dialog) dialog.close();
     });
   });
+
+  // Firebase sdílená synchronizace (Google přihlášení + Firestore)
+  const btnSignIn = document.getElementById('btn-cloud-signin');
+  const btnSignOut = document.getElementById('btn-cloud-signout');
+  const userChip = document.getElementById('cloud-user-chip');
+  const userEmailEl = document.getElementById('cloud-user-email');
+
+  if (typeof CloudSync !== 'undefined') {
+    if (btnSignIn) btnSignIn.addEventListener('click', () => CloudSync.signIn());
+    if (btnSignOut) btnSignOut.addEventListener('click', () => CloudSync.signOut());
+
+    CloudSync.init({
+      getState: () => state,
+      onRemoteState: (remoteState) => {
+        if (remoteState.settings && remoteState.settings.targetStaffWeekdayDay === undefined) {
+          remoteState.settings.targetStaffWeekdayDay = 3;
+        }
+        // Zachovat aktuálně prohlížený měsíc, pokud v cloudu existuje
+        const prevActive = state && state.activeMonthKey;
+        if (prevActive && remoteState.months && remoteState.months[prevActive]) {
+          remoteState.activeMonthKey = prevActive;
+        }
+        state = remoteState;
+        saveState(state, false, true);
+
+        // Nerušit uživatele, pokud právě píše do inline editoru buňky
+        const activeEl = document.activeElement;
+        const isInlineEditing = activeEl && activeEl.matches('input.stat-inline-input, input.note-inline-input, input.note-head-input');
+        if (!isInlineEditing) {
+          renderAll();
+        }
+      },
+      onStatusChange: ({ kind, text, email, signedIn }) => {
+        const badge = document.getElementById('save-status');
+        if (badge) {
+          clearTimeout(saveTimer);
+          badge.classList.remove('status-busy', 'status-warn');
+          if (kind === 'connecting' || kind === 'saving') badge.classList.add('status-busy');
+          else if (kind === 'denied' || kind === 'error') badge.classList.add('status-warn');
+          badge.textContent = text;
+          badge.title = text;
+        }
+        if (btnSignIn && userChip && userEmailEl) {
+          btnSignIn.hidden = signedIn;
+          userChip.hidden = !signedIn;
+          if (signedIn) {
+            userEmailEl.textContent = email || 'Přihlášen';
+            userEmailEl.title = email || '';
+          }
+        }
+      }
+    });
+  }
 
   checkForAppUpdate();
 }
