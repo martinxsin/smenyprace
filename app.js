@@ -93,6 +93,10 @@ function createDemoState() {
         monthIndex,
         updatedAt: formatCzechDate(now),
         overrides: {},
+        notes: {
+          e0: 'Po–St ranní',
+          e8: 'D 10.–11.'
+        },
         shifts
       }
     }
@@ -555,6 +559,12 @@ function renderTable(monthData, stats) {
     headTr.appendChild(th);
   });
 
+  const thNote = document.createElement('th');
+  thNote.className = 'col-note';
+  thNote.textContent = 'Poznámky';
+  thNote.title = 'Krátká poznámka k zaměstnanci (kliknutím upravíš)';
+  headTr.appendChild(thNote);
+
   thead.innerHTML = '';
   thead.appendChild(headTr);
 
@@ -641,6 +651,14 @@ function renderTable(monthData, stats) {
       tr.appendChild(td);
     });
 
+    const noteText = (monthData.notes && monthData.notes[emp.id]) || '';
+    const tdNote = document.createElement('td');
+    tdNote.className = 'col-note note-editable';
+    tdNote.dataset.emp = emp.id;
+    tdNote.textContent = noteText;
+    tdNote.title = noteText ? `${noteText}\nKlikni pro úpravu poznámky` : 'Klikni pro přidání poznámky';
+    tr.appendChild(tdNote);
+
     tbody.appendChild(tr);
   });
 
@@ -687,6 +705,10 @@ function renderTable(monthData, stats) {
     tdTag.style.paddingLeft = '6px';
     tdTag.textContent = summaryLabel;
     tr.appendChild(tdTag);
+
+    const tdFootNote = document.createElement('td');
+    tdFootNote.className = 'col-note foot-stat';
+    tr.appendChild(tdFootNote);
 
     return tr;
   };
@@ -869,6 +891,71 @@ function startStatCellEdit(td) {
       const curIdx = cells.findIndex((c) => c.dataset.stat === statKey);
       const nextCell = cells[curIdx + moveNextDir];
       if (nextCell) startStatCellEdit(nextCell);
+    }
+  };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commit(0);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      commit(e.shiftKey ? -1 : 1);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      done = true;
+      renderAll();
+    }
+  });
+
+  input.addEventListener('blur', () => commit(0));
+}
+
+function setEmployeeNote(empId, text) {
+  const monthData = getActiveMonth();
+  if (!monthData.notes) monthData.notes = {};
+  const clean = String(text || '').trim();
+  const prev = monthData.notes[empId] || '';
+  if (prev === clean) {
+    renderAll();
+    return;
+  }
+  if (clean) monthData.notes[empId] = clean;
+  else delete monthData.notes[empId];
+
+  monthData.updatedAt = formatCzechDate(new Date());
+  saveState();
+  renderAll();
+}
+
+function startNoteCellEdit(td) {
+  if (td.querySelector('input.note-inline-input')) return;
+  const empId = td.dataset.emp;
+  const monthData = getActiveMonth();
+  const currentText = (monthData.notes && monthData.notes[empId]) || '';
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'note-inline-input';
+  input.maxLength = 120;
+  input.placeholder = 'Poznámka…';
+  input.value = currentText;
+
+  td.textContent = '';
+  td.appendChild(input);
+  input.focus();
+  input.select();
+
+  let done = false;
+  const commit = (moveRowDir = 0) => {
+    if (done) return;
+    done = true;
+    setEmployeeNote(empId, input.value);
+    if (moveRowDir !== 0) {
+      const cells = Array.from(document.querySelectorAll('td.note-editable'));
+      const curIdx = cells.findIndex((c) => c.dataset.emp === empId);
+      const nextCell = cells[curIdx + moveRowDir];
+      if (nextCell) startNoteCellEdit(nextCell);
     }
   };
 
@@ -1259,7 +1346,14 @@ function initApp() {
   const table = document.getElementById('schedule-table');
 
   table.addEventListener('mousedown', (e) => {
-    if (e.target.closest('input.stat-inline-input')) return;
+    if (e.target.closest('input.stat-inline-input, input.note-inline-input')) return;
+
+    const noteCell = e.target.closest('td.note-editable');
+    if (noteCell && e.button === 0) {
+      e.preventDefault();
+      startNoteCellEdit(noteCell);
+      return;
+    }
 
     const statCell = e.target.closest('td.stat-editable');
     if (statCell && e.button === 0) {
