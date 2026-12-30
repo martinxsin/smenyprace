@@ -79,8 +79,10 @@ function createDemoState() {
       contractHoursPerDay: 7.5,
       targetStaffWeekdayDay: 3,
       targetStaffPerShift: 2,
-      excelHeader1: '',
-      excelHeader2: '',
+      excelHeader1: 'Hlídací a detektivní agentura VIDOCQ s.r.o.',
+      excelHeader2: 'Hlídací a úklidová agentura s.r.o.',
+      excelHeader3: 'VIDOCQ',
+      excelObjectName: 'ČSOB Pojišťovna',
       monthlyBilling: ''
     },
     employees,
@@ -1152,8 +1154,10 @@ function openSettingsModal() {
   document.getElementById('set-contract-hours').value = state.settings.contractHoursPerDay;
   document.getElementById('set-target-weekday-day').value = state.settings.targetStaffWeekdayDay ?? 3;
   document.getElementById('set-target-staff').value = state.settings.targetStaffPerShift;
-  document.getElementById('set-excel-h1').value = state.settings.excelHeader1 || '';
-  document.getElementById('set-excel-h2').value = state.settings.excelHeader2 || '';
+  document.getElementById('set-excel-h1').value = state.settings.excelHeader1 || DEFAULT_EXCEL_HEADER_1;
+  document.getElementById('set-excel-h2').value = state.settings.excelHeader2 || DEFAULT_EXCEL_HEADER_2;
+  document.getElementById('set-excel-h3').value = state.settings.excelHeader3 || DEFAULT_EXCEL_HEADER_3;
+  document.getElementById('set-excel-obj').value = state.settings.excelObjectName || DEFAULT_EXCEL_OBJECT;
   document.getElementById('set-monthly-billing').value = state.settings.monthlyBilling || '';
   document.getElementById('modal-settings').showModal();
 }
@@ -1384,6 +1388,8 @@ function initApp() {
     state.settings.targetStaffPerShift = Number(document.getElementById('set-target-staff').value) || 2;
     state.settings.excelHeader1 = document.getElementById('set-excel-h1').value.trim();
     state.settings.excelHeader2 = document.getElementById('set-excel-h2').value.trim();
+    state.settings.excelHeader3 = document.getElementById('set-excel-h3').value.trim();
+    state.settings.excelObjectName = document.getElementById('set-excel-obj').value.trim();
     state.settings.monthlyBilling = document.getElementById('set-monthly-billing').value.trim();
     saveState();
     renderAll();
