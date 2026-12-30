@@ -1008,8 +1008,7 @@ function openReportModal() {
     </tr>
   `;
 
-  const dateStr = monthData.updatedAt || formatCzechDate(new Date());
-  document.getElementById('report-date-row').textContent = `datum: ${dateStr}`;
+  document.getElementById('report-date-row').textContent = 'datum:';
 
   document.getElementById('modal-report').showModal();
 }

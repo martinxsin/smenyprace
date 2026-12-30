@@ -223,6 +223,12 @@ function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
   const cellXml = (colIdx, rowIdx, val, styleId, opts = {}) => {
     const ref = `${colLetter(colIdx)}${rowIdx}`;
     if (opts.formula) {
+      if (typeof opts.cachedValue === 'number' && !Number.isNaN(opts.cachedValue)) {
+        return `<c r="${ref}" s="${styleId}"><f>${xmlEscape(opts.formula)}</f><v>${opts.cachedValue}</v></c>`;
+      }
+      if (typeof opts.cachedValue === 'string') {
+        return `<c r="${ref}" t="str" s="${styleId}"><f>${xmlEscape(opts.formula)}</f><v>${xmlEscape(opts.cachedValue)}</v></c>`;
+      }
       return `<c r="${ref}" s="${styleId}"><f>${xmlEscape(opts.formula)}</f></c>`;
     }
     if (val === '' || val === null || val === undefined) {
@@ -390,8 +396,20 @@ function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
     rowsXml.push(makeRow(rowNum, 18, cells));
   }
 
-  // --- ŘÁDEK CELKEM (řádek 26 u <=21 lidí) ---
+  // --- ŘÁDEK CELKEM (řádek 26 u <=21 lidí) – živý vzorec SUM + předpočítaná hodnota pro okamžité zobrazení ---
   const totalRow = lastGridRow + 1;
+  const cachedSums = {
+    5: stats.totals.hoursTotal,
+    6: stats.totals.hoursNight,
+    7: stats.totals.hoursWeekend,
+    8: stats.totals.hoursHoliday,
+    10: stats.totals.vacationDays,
+    11: stats.totals.sickDays,
+    12: 0,
+    13: 0,
+    14: 0,
+    15: 0
+  };
   const alwaysSumCols = [5, 6, 7, 8];
   const optionalSumCols = [10, 11, 12, 13, 14, 15];
   const totalCells = [];
@@ -407,12 +425,15 @@ function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
     } else if (alwaysSumCols.includes(c)) {
       const colL = colLetter(c);
       totalCells.push(cellXml(c, totalRow, '', styleId, {
-        formula: `SUM(${colL}${firstDataRow}:${colL}${lastGridRow})`
+        formula: `SUM(${colL}${firstDataRow}:${colL}${lastGridRow})`,
+        cachedValue: cachedSums[c]
       }));
     } else if (optionalSumCols.includes(c)) {
       const colL = colLetter(c);
+      const val = cachedSums[c];
       totalCells.push(cellXml(c, totalRow, '', styleId, {
-        formula: `IF(SUM(${colL}${firstDataRow}:${colL}${lastGridRow})>0,SUM(${colL}${firstDataRow}:${colL}${lastGridRow}),"")`
+        formula: `IF(SUM(${colL}${firstDataRow}:${colL}${lastGridRow})>0,SUM(${colL}${firstDataRow}:${colL}${lastGridRow}),"")`,
+        cachedValue: val > 0 ? val : ''
       }));
     } else {
       totalCells.push(cellXml(c, totalRow, '', styleId));
@@ -420,16 +441,11 @@ function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
   }
   rowsXml.push(makeRow(totalRow, 19, totalCells));
 
-  // --- ŘÁDEK DATUM (řádek 27: J27 = "datum:", K27:L27 = aktuální datum) ---
+  // --- ŘÁDEK DATUM (řádek 27: pouze "datum:" ve sloupci J bez konkrétního data) ---
   const dateRow = totalRow + 1;
-  merges.push(`K${dateRow}:L${dateRow}`);
-  const now = new Date();
-  const dateStr = monthData.updatedAt || `${now.getDate()}.${now.getMonth() + 1}.${now.getFullYear()}`;
-  const dateLabelStyle = reg.getStyleId({ fontId: 0, h: 'right' });
-  const dateValStyle = reg.getStyleId({ fontId: 0, h: 'left' });
+  const dateLabelStyle = reg.getStyleId({ fontId: 0, h: 'center' });
   rowsXml.push(makeRow(dateRow, 18, [
-    cellXml(10, dateRow, 'datum:', dateLabelStyle),
-    cellXml(11, dateRow, dateStr, dateValStyle)
+    cellXml(10, dateRow, 'datum:', dateLabelStyle)
   ]));
 
   const colWidths = [11, 24, 7, 7.5, 8.5, 8, 8, 8, 8, 9.5, 7, 5.5, 5.5, 5.5, 6.5];
@@ -474,6 +490,7 @@ function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
   <sheets>
     <sheet name="${xmlEscape(sheetName)}" sheetId="1" r:id="rId1"/>
   </sheets>
+  <calcPr fullCalcOnLoad="1"/>
 </workbook>`;
 
   const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
