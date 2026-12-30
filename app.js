@@ -211,33 +211,52 @@ function calculateMonthStats(monthData, employees, settings) {
       if (val === 'Ne') neCount++;
     }
 
-    const shiftsTotal = rCount + nCount;
-    const hoursTotal = Math.round(shiftsTotal * shiftH * 100) / 100;
-    const hoursNight = Math.round(nCount * nightH * 100) / 100;
-    const hoursHoliday = Math.round(holCount * shiftH * 100) / 100;
-    const hoursWeekend = Math.round(wkCount * shiftH * 100) / 100;
+    const computed = {
+      shiftsTotal: rCount + nCount,
+      nCount,
+      hoursTotal: Math.round((rCount + nCount) * shiftH * 100) / 100,
+      hoursNight: Math.round(nCount * nightH * 100) / 100,
+      hoursHoliday: Math.round(holCount * shiftH * 100) / 100,
+      hoursWeekend: Math.round(wkCount * shiftH * 100) / 100,
+      vacationDays: dCount,
+      sickDays: neCount
+    };
+
+    const ov = (monthData.statOverrides && monthData.statOverrides[emp.id]) || {};
+    const pick = (key) => (typeof ov[key] === 'number' && !Number.isNaN(ov[key]) ? ov[key] : computed[key]);
+
+    const shiftsTotal = pick('shiftsTotal');
+    const finalNCount = pick('nCount');
+    const hoursTotal = pick('hoursTotal');
+    const hoursNight = pick('hoursNight');
+    const hoursHoliday = pick('hoursHoliday');
+    const hoursWeekend = pick('hoursWeekend');
+    const vacationDays = pick('vacationDays');
+    const sickDays = pick('sickDays');
 
     byEmployee[emp.id] = {
       rCount,
-      nCount,
+      nCount: finalNCount,
       shiftsTotal,
       hoursTotal,
       hoursNight,
       hoursHoliday,
       hoursWeekend,
-      vacationDays: dCount,
-      sickDays: neCount,
+      vacationDays,
+      sickDays,
+      computed,
+      overrides: ov,
       isUnderBaseline: hoursTotal > 0 && hoursTotal < baselineHours
     };
 
-    totals.hoursTotal += hoursTotal;
-    totals.hoursNight += hoursNight;
-    totals.hoursHoliday += hoursHoliday;
-    totals.hoursWeekend += hoursWeekend;
-    totals.shiftsTotal += shiftsTotal;
-    totals.shiftsNight += nCount;
-    totals.vacationDays += dCount;
-    totals.sickDays += neCount;
+    totals.hoursTotal = Math.round((totals.hoursTotal + hoursTotal) * 100) / 100;
+    totals.hoursNight = Math.round((totals.hoursNight + hoursNight) * 100) / 100;
+    totals.hoursHoliday = Math.round((totals.hoursHoliday + hoursHoliday) * 100) / 100;
+    totals.hoursWeekend = Math.round((totals.hoursWeekend + hoursWeekend) * 100) / 100;
+    totals.shiftsTotal = Math.round((totals.shiftsTotal + shiftsTotal) * 100) / 100;
+    totals.shiftsNight = Math.round((totals.shiftsNight + finalNCount) * 100) / 100;
+    totals.vacationDays = Math.round((totals.vacationDays + vacationDays) * 100) / 100;
+    totals.sickDays = Math.round((totals.sickDays + sickDays) * 100) / 100;
   });
 
   // Očekávané měsíční hodiny podle denního cílového obsazení (3× R ve všední dny, 2× vše ostatní)
@@ -588,20 +607,35 @@ function renderTable(monthData, stats) {
     });
 
     const st = stats.byEmployee[emp.id];
-    const statVals = viewMode === 'hours'
-      ? [st.hoursTotal, st.hoursNight, st.hoursHoliday, st.hoursWeekend, st.vacationDays, st.sickDays]
-      : [st.shiftsTotal, st.nCount, st.hoursHoliday, st.hoursWeekend, st.vacationDays, st.sickDays];
+    const statKeys = viewMode === 'hours'
+      ? ['hoursTotal', 'hoursNight', 'hoursHoliday', 'hoursWeekend', 'vacationDays', 'sickDays']
+      : ['shiftsTotal', 'nCount', 'hoursHoliday', 'hoursWeekend', 'vacationDays', 'sickDays'];
 
-    statVals.forEach((v, i) => {
+    statKeys.forEach((key, i) => {
+      const v = st[key];
+      const isManual = typeof st.overrides[key] === 'number' && !Number.isNaN(st.overrides[key]);
       const td = document.createElement('td');
-      let cls = `col-stat${i === 0 ? ' col-stat-first' : ''}`;
+      let cls = `col-stat stat-editable${i === 0 ? ' col-stat-first' : ''}`;
       if (i === 0 && st.isUnderBaseline) cls += ' col-stat-low';
       else if (v === 0) cls += ' col-stat-muted';
+      if (isManual) cls += ' col-stat-manual';
       td.className = cls;
+      td.dataset.emp = emp.id;
+      td.dataset.stat = key;
+      td.dataset.val = v;
       td.textContent = formatNum(v);
+
+      const tips = [];
       if (i === 0 && st.isUnderBaseline) {
-        td.title = `Pod měsíčním základem (${formatNum(stats.baselineHours)} h)`;
+        tips.push(`Pod měsíčním základem (${formatNum(stats.baselineHours)} h)`);
       }
+      if (isManual) {
+        tips.push(`Ručně upraveno: ${formatNum(v)} (automatický výpočet: ${formatNum(st.computed[key])})`);
+        tips.push('Klikni pro úpravu, vymaž obsah pro návrat k výpočtu');
+      } else {
+        tips.push('Klikni pro ruční úpravu (lze zadat i +6 nebo -3,5)');
+      }
+      td.title = tips.join('\n');
       tr.appendChild(td);
     });
 
@@ -752,6 +786,105 @@ function toggleDayOverride(day) {
 
   saveState();
   renderAll();
+}
+
+/**
+ * Parsuje ručně zadanou hodnotu v součtovém sloupci:
+ * - prázdné -> null (zruší ruční úpravu a vrátí automatický výpočet)
+ * - "+6" / "-3,5" -> přičte/odečte k aktuální hodnotě
+ * - "198" / "227,5" -> nastaví přesnou hodnotu
+ */
+function parseStatInput(raw, currentVal) {
+  const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, '').replace(',', '.');
+  if (s === '') return null;
+  if (/^[+-]\d+(\.\d+)?$/.test(s)) {
+    const delta = Number(s);
+    if (Number.isNaN(delta)) return undefined;
+    return Math.max(0, Math.round((Number(currentVal) + delta) * 100) / 100);
+  }
+  const num = Number(s);
+  if (Number.isNaN(num) || num < 0) return undefined;
+  return Math.round(num * 100) / 100;
+}
+
+function setStatOverride(empId, statKey, value) {
+  const monthData = getActiveMonth();
+  if (!monthData.statOverrides) monthData.statOverrides = {};
+  if (!monthData.statOverrides[empId]) monthData.statOverrides[empId] = {};
+
+  if (value === null) {
+    delete monthData.statOverrides[empId][statKey];
+    if (Object.keys(monthData.statOverrides[empId]).length === 0) {
+      delete monthData.statOverrides[empId];
+    }
+  } else {
+    monthData.statOverrides[empId][statKey] = value;
+  }
+
+  monthData.updatedAt = formatCzechDate(new Date());
+  saveState();
+  renderAll();
+}
+
+function startStatCellEdit(td) {
+  if (td.querySelector('input.stat-inline-input')) return;
+  const empId = td.dataset.emp;
+  const statKey = td.dataset.stat;
+  const currentVal = Number(td.dataset.val) || 0;
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'stat-inline-input';
+  input.value = formatNum(currentVal);
+  input.title = 'Zadej číslo (nebo +6 / -3,5). Vymaž pro návrat k automatickému výpočtu.';
+
+  td.textContent = '';
+  td.appendChild(input);
+  input.focus();
+  input.select();
+
+  let done = false;
+  const commit = (moveNextDir = 0) => {
+    if (done) return;
+    done = true;
+    const parsed = parseStatInput(input.value, currentVal);
+    if (parsed === undefined) {
+      renderAll();
+      return;
+    }
+    const monthData = getActiveMonth();
+    const prevManual = monthData.statOverrides && monthData.statOverrides[empId] && monthData.statOverrides[empId][statKey];
+    if (parsed === null) {
+      setStatOverride(empId, statKey, null);
+    } else if (parsed !== currentVal || prevManual !== undefined) {
+      setStatOverride(empId, statKey, parsed);
+    } else {
+      renderAll();
+    }
+
+    if (moveNextDir !== 0) {
+      const cells = Array.from(document.querySelectorAll(`td.stat-editable[data-emp="${empId}"]`));
+      const curIdx = cells.findIndex((c) => c.dataset.stat === statKey);
+      const nextCell = cells[curIdx + moveNextDir];
+      if (nextCell) startStatCellEdit(nextCell);
+    }
+  };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commit(0);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      commit(e.shiftKey ? -1 : 1);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      done = true;
+      renderAll();
+    }
+  });
+
+  input.addEventListener('blur', () => commit(0));
 }
 
 function focusCell(empIdx, day) {
@@ -1111,6 +1244,15 @@ function initApp() {
   const table = document.getElementById('schedule-table');
 
   table.addEventListener('mousedown', (e) => {
+    if (e.target.closest('input.stat-inline-input')) return;
+
+    const statCell = e.target.closest('td.stat-editable');
+    if (statCell && e.button === 0) {
+      e.preventDefault();
+      startStatCellEdit(statCell);
+      return;
+    }
+
     const dayHead = e.target.closest('.day-head');
     if (dayHead) {
       toggleDayOverride(Number(dayHead.dataset.day));
@@ -1304,6 +1446,7 @@ if (typeof module !== 'undefined' && module.exports) {
     calculateMonthStats,
     inferNextMonthShifts,
     shortenName,
-    createDemoState
+    createDemoState,
+    parseStatInput
   };
 }
