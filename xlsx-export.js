@@ -1,12 +1,18 @@
 /**
  * Nativní generátor Excelu (.xlsx / OOXML) v čistém JavaScriptu – bez externích knihoven.
- * Vytváří platný ZIP archiv (metoda STORE) s plnou podporou české diakritiky (UTF-8),
- * přesnou hlavičkou ze vzoru (řádky 1–4), sloučenými buňkami, ohraničením a vzorci SUM.
+ * Vytváří platný ZIP archiv (metoda STORE) přesně podle vzorové tabulky:
+ * - Sloupce A–O (15 sloupců včetně sloupce O "pes")
+ * - Řádek 1: A1:E1 "Hlídací a detektivní agentura VIDOCQ s.r.o." | F1:K1 "Hlídací a úklidová agentura s.r.o." | L1:O1 "VIDOCQ s.r.o."
+ * - Řádek 2: D2 "objekt" | E2:G2 "ČSOB Pojišťovna" | H2:J2 "měsíční fakturace v Kč" | K2:L2 | M2:O2
+ * - Řádky 3–4: přesná dvouřádková hlavička (A–O), dole dvojitá čára
+ * - Řádky 5–25: 1. sledovaný řádek oddělený dvojitou čarou po jednom, ostatní řádky oddělené dvojitou čarou po dvou
+ * - Řádek celkem (řádek 26 u <=21 lidí): "celkem" v A + živé vzorce SUM
+ * - Řádek datum: "datum:" ve sloupci J + datum v K:L
  */
 
 const DEFAULT_EXCEL_HEADER_1 = 'Hlídací a detektivní agentura VIDOCQ s.r.o.';
 const DEFAULT_EXCEL_HEADER_2 = 'Hlídací a úklidová agentura s.r.o.';
-const DEFAULT_EXCEL_HEADER_3 = 'VIDOCQ';
+const DEFAULT_EXCEL_HEADER_3 = 'VIDOCQ s.r.o.';
 const DEFAULT_EXCEL_OBJECT = 'ČSOB Pojišťovna';
 
 const CRC_TABLE = (() => {
@@ -29,9 +35,6 @@ function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/**
- * Zabalí pole { name, data: Uint8Array } do standardního ZIP archivu (STORE).
- */
 function buildZip(files) {
   const encoder = new TextEncoder();
   const localParts = [];
@@ -128,90 +131,56 @@ function colLetter(colIdx) {
 }
 
 /**
- * Sestaví styles.xml s přesnými okraji a fonty podle fotky vzoru:
- * - Řádek 1: tučné hlavičky firem (A1:E1 vlevo, F1:K1 na střed, L1:N1 na střed) se svislými silnými předěly a silnou spodní čarou
- * - Řádek 2: A2:B2 prázdné (vpravo silná), C2:D2 "objekt" tučně (vpravo silná), E2:G2 název objektu (vpravo silná),
- *            H2:J2 "měsíční fakturace v Kč" tučně (vpravo silná), K2:L2 částka (vpravo silná), M2:N2 prázdné
- * - Řádky 3–4: A3/A4, B3/B4, C3/C4, D3/D4, E3/E4, I3/I4 BEZ vodorovné dělící čáry uprostřed;
- *              F3:H3 ("hodiny") a J3:N3 ("dny") S vodorovnou čarou nad řádkem 4
- * - Datové řádky 5+: silná svislá čára vpravo u sloupce D a silná vodorovná čára pod sledovaným řádkem
+ * Dynamický registr stylů pro styles.xml – zajistí přesné kombinace písma, zarovnání a ohraničení
+ * (včetně dvojitých vodorovných čar po 1 sledovaném řádku, po každé dvojici a nad řádkem celkem).
  */
-function buildStylesXml() {
-  const b = (l, r, t, bt) =>
-    `<border>` +
-    `<left${l ? ` style="${l}"><color rgb="FF000000"/></left>` : '/>'}` +
-    `<right${r ? ` style="${r}"><color rgb="FF000000"/></right>` : '/>'}` +
-    `<top${t ? ` style="${t}"><color rgb="FF000000"/></top>` : '/>'}` +
-    `<bottom${bt ? ` style="${bt}"><color rgb="FF000000"/></bottom>` : '/>'}` +
-    `<diagonal/>` +
-    `</border>`;
+function createStyleRegistry() {
+  const borders = [];
+  const borderIndex = new Map();
+  const xfs = [];
+  const xfIndex = new Map();
 
-  const borders = [
-    b('', '', '', ''),                           // 0: žádný
-    b('', '', 'thin', 'medium'),                 // 1: řádek 1 vnitřní buňka
-    b('', 'medium', 'thin', 'medium'),           // 2: řádek 1 pravý okraj bloku (E1, K1, N1)
-    b('medium', '', 'thin', 'medium'),           // 3: řádek 1 levý okraj bloku (F1, L1)
-    b('', '', 'medium', 'medium'),               // 4: řádek 2 vnitřní buňka
-    b('', 'medium', 'medium', 'medium'),         // 5: řádek 2 pravý okraj bloku (B2, D2, G2, J2, L2, N2)
-    b('medium', '', 'medium', 'medium'),         // 6: řádek 2 levý okraj bloku (C2, E2, H2, K2, M2)
-    b('thin', 'thin', 'medium', ''),             // 7: řádek 3 bez spodní čáry (A3, B3, C3, E3, I3)
-    b('thin', 'medium', 'medium', ''),           // 8: řádek 3 bez spodní čáry + silná vpravo (D3)
-    b('thin', 'thin', 'medium', 'thin'),         // 9: řádek 3 se spodní čarou (F3:H3, J3:N3)
-    b('thin', 'thin', '', 'medium'),             // 10: řádek 4 bez horní čáry (A4, B4, C4, E4, I4)
-    b('thin', 'medium', '', 'medium'),           // 11: řádek 4 bez horní čáry + silná vpravo (D4)
-    b('thin', 'thin', 'thin', 'medium'),         // 12: řádek 4 s horní čarou (F4:H4, J4:N4)
-    b('thin', 'thin', 'thin', 'thin'),           // 13: běžná datová buňka
-    b('thin', 'medium', 'thin', 'thin'),         // 14: datová buňka sloupec D (silná vpravo)
-    b('thin', 'thin', 'thin', 'double'),         // 15: sledovaný řádek dole dvojitá/silná čára
-    b('thin', 'medium', 'thin', 'double'),       // 16: sledovaný řádek sloupec D (vpravo silná + dole dvojitá)
-    b('thin', 'thin', 'medium', 'medium'),       // 17: CELKEM řádek
-    b('thin', 'medium', 'medium', 'medium')      // 18: CELKEM řádek sloupec D
-  ];
+  function getBorderId(l, r, t, bt) {
+    const key = `${l}|${r}|${t}|${bt}`;
+    if (borderIndex.has(key)) return borderIndex.get(key);
+    const id = borders.length;
+    borders.push(
+      `<border>` +
+      `<left${l ? ` style="${l}"><color rgb="FF000000"/></left>` : '/>'}` +
+      `<right${r ? ` style="${r}"><color rgb="FF000000"/></right>` : '/>'}` +
+      `<top${t ? ` style="${t}"><color rgb="FF000000"/></top>` : '/>'}` +
+      `<bottom${bt ? ` style="${bt}"><color rgb="FF000000"/></bottom>` : '/>'}` +
+      `<diagonal/>` +
+      `</border>`
+    );
+    borderIndex.set(key, id);
+    return id;
+  }
 
-  const xf = (fontId, fillId, borderId, hAlign, vAlign = 'center') =>
-    `<xf numFmtId="0" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">` +
-    `<alignment horizontal="${hAlign}" vertical="${vAlign}"/>` +
-    `</xf>`;
+  function getStyleId({ fontId = 0, fillId = 0, l = '', r = '', t = '', bt = '', h = 'center', v = 'center' }) {
+    const borderId = getBorderId(l, r, t, bt);
+    const key = `${fontId}|${fillId}|${borderId}|${h}|${v}`;
+    if (xfIndex.has(key)) return xfIndex.get(key);
+    const id = xfs.length;
+    xfs.push(
+      `<xf numFmtId="0" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">` +
+      `<alignment horizontal="${h}" vertical="${v}"/>` +
+      `</xf>`
+    );
+    xfIndex.set(key, id);
+    return id;
+  }
 
-  const xfs = [
-    xf(0, 0, 0, 'left'),            // 0: výchozí
-    xf(1, 0, 1, 'left'),            // 1: Řádek 1 A1 (tučně vlevo)
-    xf(1, 0, 2, 'left'),            // 2: Řádek 1 pravý okraj bloku vlevo (E1)
-    xf(1, 0, 3, 'center'),          // 3: Řádek 1 levý okraj bloku na střed (F1, L1)
-    xf(1, 0, 1, 'center'),          // 4: Řádek 1 střední buňka bloku na střed
-    xf(1, 0, 2, 'center'),          // 5: Řádek 1 pravý okraj bloku na střed (K1, N1)
-    xf(0, 0, 4, 'center'),          // 6: Řádek 2 vnitřní (regular)
-    xf(0, 0, 5, 'center'),          // 7: Řádek 2 pravý okraj (regular)
-    xf(0, 0, 6, 'center'),          // 8: Řádek 2 levý okraj (regular: E2, K2, M2)
-    xf(1, 0, 5, 'center'),          // 9: Řádek 2 popisek tučně + pravý okraj (D2, J2)
-    xf(1, 0, 6, 'center'),          // 10: Řádek 2 popisek tučně + levý okraj (H2)
-    xf(1, 0, 4, 'center'),          // 11: Řádek 2 popisek tučně střední (I2)
-    xf(0, 0, 7, 'center'),          // 12: Řádek 3 bez spodní čáry (A3, B3, C3, E3, I3)
-    xf(0, 0, 8, 'center'),          // 13: Řádek 3 D3 (silná vpravo, bez spodní)
-    xf(0, 0, 9, 'center'),          // 14: Řádek 3 skupinová hlavička (F3:H3, J3:N3)
-    xf(0, 0, 10, 'center'),         // 15: Řádek 4 bez horní čáry (A4, B4, C4, E4, I4)
-    xf(0, 0, 11, 'center'),         // 16: Řádek 4 D4 (silná vpravo, bez horní)
-    xf(0, 0, 12, 'center'),         // 17: Řádek 4 podhlavička (F4:H4, J4:N4)
-    xf(0, 0, 13, 'right'),          // 18: Data A (vpravo)
-    xf(0, 0, 13, 'left'),           // 19: Data B (vlevo)
-    xf(0, 0, 13, 'center'),         // 20: Data běžná na střed
-    xf(1, 0, 13, 'center'),         // 21: Data tučně na střed (ČID/PID)
-    xf(0, 0, 14, 'center'),         // 22: Data D (silná vpravo)
-    xf(0, 0, 15, 'right'),          // 23: Sledovaný řádek A
-    xf(0, 0, 15, 'left'),           // 24: Sledovaný řádek B
-    xf(0, 0, 15, 'center'),         // 25: Sledovaný řádek na střed
-    xf(1, 0, 15, 'center'),         // 26: Sledovaný řádek ČID/PID tučně
-    xf(0, 0, 16, 'center'),         // 27: Sledovaný řádek D (silná vpravo + dole)
-    xf(1, 2, 17, 'left'),           // 28: CELKEM B
-    xf(1, 2, 17, 'center'),         // 29: CELKEM na střed
-    xf(1, 2, 18, 'center')          // 30: CELKEM D
-  ];
+  // Výchozí styl 0
+  getStyleId({ fontId: 0, fillId: 0, h: 'left' });
 
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  function toXml() {
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="2">
+  <fonts count="3">
     <font><sz val="10"/><color rgb="FF000000"/><name val="Arial"/></font>
     <font><b/><sz val="10"/><color rgb="FF000000"/><name val="Arial"/></font>
+    <font><sz val="9"/><color rgb="FF000000"/><name val="Arial"/></font>
   </fonts>
   <fills count="3">
     <fill><patternFill patternType="none"/></fill>
@@ -226,23 +195,29 @@ function buildStylesXml() {
     ${xfs.join('\n    ')}
   </cellXfs>
 </styleSheet>`;
+  }
+
+  return { getStyleId, toXml };
 }
 
 /**
- * Vygeneruje bajty (.xlsx Uint8Array) s přesnou hlavičkou ze vzoru (řádky 1–4).
+ * Vygeneruje bajty (.xlsx Uint8Array) v přesné podobě ze vzorového obrázku (sloupce A–O).
  */
 function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
+  const TOTAL_COLS = 15; // A..O
+  const reg = createStyleRegistry();
   const rowsXml = [];
+
   const merges = [
     'A1:E1',
     'F1:K1',
-    'L1:N1',
+    'L1:O1',
     'E2:G2',
     'H2:J2',
     'K2:L2',
-    'M2:N2',
+    'M2:O2',
     'F3:H3',
-    'J3:N3'
+    'J3:O3'
   ];
 
   const cellXml = (colIdx, rowIdx, val, styleId, opts = {}) => {
@@ -268,7 +243,7 @@ function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
   const h2 = settings.excelHeader2 !== undefined && settings.excelHeader2 !== ''
     ? settings.excelHeader2
     : DEFAULT_EXCEL_HEADER_2;
-  const h3 = settings.excelHeader3 !== undefined && settings.excelHeader3 !== ''
+  const h3 = settings.excelHeader3 !== undefined && settings.excelHeader3 !== '' && settings.excelHeader3 !== 'VIDOCQ'
     ? settings.excelHeader3
     : DEFAULT_EXCEL_HEADER_3;
   const excelObj = settings.excelObjectName !== undefined && settings.excelObjectName !== ''
@@ -276,28 +251,19 @@ function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
     : DEFAULT_EXCEL_OBJECT;
   const billing = (settings.monthlyBilling || '').trim();
 
-  // Řádek 1: A1:E1 | F1:K1 | L1:N1 (přesně podle fotky)
-  const r1Styles = {
-    1: 1, 2: 1, 3: 1, 4: 1, 5: 2,
-    6: 3, 7: 4, 8: 4, 9: 4, 10: 4, 11: 5,
-    12: 3, 13: 4, 14: 5
-  };
+  // --- ŘÁDEK 1: A1:E1 | F1:K1 | L1:O1 ---
   const r1Texts = { 1: h1, 6: h2, 12: h3 };
   const r1 = [];
-  for (let c = 1; c <= 14; c++) {
-    r1.push(cellXml(c, 1, r1Texts[c] || '', r1Styles[c]));
+  for (let c = 1; c <= TOTAL_COLS; c++) {
+    const l = (c === 1 || c === 6 || c === 12) ? 'medium' : '';
+    const r = (c === 5 || c === 11 || c === 15) ? 'medium' : '';
+    const h = c <= 5 ? 'left' : 'center';
+    const st = reg.getStyleId({ fontId: 1, l, r, t: 'medium', bt: 'medium', h });
+    r1.push(cellXml(c, 1, r1Texts[c] || '', st));
   }
   rowsXml.push(makeRow(1, 20, r1));
 
-  // Řádek 2: A2:B2 prázdné | C2 prázdné | D2 "objekt" | E2:G2 název objektu | H2:J2 "měsíční fakturace v Kč" | K2:L2 fakturace | M2:N2 prázdné
-  const r2Styles = {
-    1: 6, 2: 7,
-    3: 8, 4: 9,
-    5: 8, 6: 6, 7: 7,
-    8: 10, 9: 11, 10: 9,
-    11: 8, 12: 7,
-    13: 8, 14: 7
-  };
+  // --- ŘÁDEK 2: A2:B2 | C2:D2 ("objekt") | E2:G2 ("ČSOB Pojišťovna") | H2:J2 ("měsíční fakturace v Kč") | K2:L2 | M2:O2 ---
   const r2Texts = {
     4: 'objekt',
     5: excelObj,
@@ -305,123 +271,168 @@ function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
     11: billing
   };
   const r2 = [];
-  for (let c = 1; c <= 14; c++) {
-    r2.push(cellXml(c, 2, r2Texts[c] || '', r2Styles[c]));
+  for (let c = 1; c <= TOTAL_COLS; c++) {
+    const l = (c === 1 || c === 3 || c === 5 || c === 8 || c === 11 || c === 13) ? 'medium' : '';
+    const r = (c === 2 || c === 4 || c === 7 || c === 10 || c === 12 || c === 15) ? 'medium' : '';
+    const isBold = c === 4 || (c >= 8 && c <= 10);
+    const st = reg.getStyleId({ fontId: isBold ? 1 : 0, l, r, t: 'medium', bt: 'medium', h: 'center' });
+    r2.push(cellXml(c, 2, r2Texts[c] || '', st));
   }
   rowsXml.push(makeRow(2, 19, r2));
 
-  // Řádek 3: horní řádek hlavičky sloupců
+  // --- ŘÁDEK 3: horní řádek hlavičky sloupců ---
   const r3Texts = {
     1: 'osobní', 2: 'jméno', 3: 'ČID', 4: 'poměr', 5: 'hodiny',
     6: 'hodiny', 10: 'dny'
   };
   const r3 = [];
-  for (let c = 1; c <= 14; c++) {
-    let st = 12;
-    if (c === 4) st = 13;
-    else if ((c >= 6 && c <= 8) || (c >= 10 && c <= 14)) st = 14;
+  for (let c = 1; c <= TOTAL_COLS; c++) {
+    const isGrouped = (c >= 6 && c <= 8) || (c >= 10 && c <= 15);
+    const l = c === 1 ? 'medium' : (c === 5 ? 'medium' : 'thin');
+    const r = (c === 4 || c === 15) ? 'medium' : 'thin';
+    const bt = isGrouped ? 'thin' : '';
+    const st = reg.getStyleId({ fontId: 2, l, r, t: 'medium', bt, h: 'center' });
     r3.push(cellXml(c, 3, r3Texts[c] || '', st));
   }
-  rowsXml.push(makeRow(3, 17, r3));
+  rowsXml.push(makeRow(3, 16, r3));
 
-  // Řádek 4: dolní řádek hlavičky sloupců
+  // --- ŘÁDEK 4: dolní řádek hlavičky sloupců (dole dvojitá čára) ---
   const r4Texts = {
     1: 'číslo', 2: 'příjmení', 3: 'PID', 4: '', 5: 'celkem',
     6: 'noční', 7: 'SO+NE', 8: 'svátek', 9: 'prémie',
-    10: 'dovolená', 11: 'PND', 12: '§', 13: 'NV', 14: 'A'
+    10: 'dovolená', 11: 'PND', 12: '§', 13: 'NV', 14: 'A', 15: 'pes'
   };
   const r4 = [];
-  for (let c = 1; c <= 14; c++) {
-    let st = 15;
-    if (c === 4) st = 16;
-    else if ((c >= 6 && c <= 8) || (c >= 10 && c <= 14)) st = 17;
+  for (let c = 1; c <= TOTAL_COLS; c++) {
+    const isGrouped = (c >= 6 && c <= 8) || (c >= 10 && c <= 15);
+    const l = c === 1 ? 'medium' : (c === 5 ? 'medium' : 'thin');
+    const r = (c === 4 || c === 15) ? 'medium' : 'thin';
+    const t = isGrouped ? 'thin' : '';
+    const st = reg.getStyleId({ fontId: 2, l, r, t, bt: 'double', h: 'center' });
     r4.push(cellXml(c, 4, r4Texts[c] || '', st));
   }
-  rowsXml.push(makeRow(4, 17, r4));
+  rowsXml.push(makeRow(4, 16, r4));
 
-  // Řádky 5+: data zaměstnanců
+  // --- ŘÁDKY 5+: data zaměstnanců + prázdné řádky do min. řádku 25 (jako na fotce) ---
   const firstDataRow = 5;
+  const totalDataSlots = Math.max(21, orderedEmployees.length + 2); // 5..25 = 21 řádků
+  const lastGridRow = firstDataRow + totalDataSlots - 1;
   const trackedCount = orderedEmployees.filter((e) => e.tracked).length;
 
-  orderedEmployees.forEach((emp, idx) => {
-    const rowNum = firstDataRow + idx;
-    const st = stats.byEmployee[emp.id];
-    const isLastTracked = emp.tracked && idx === trackedCount - 1;
-    const cidPid = emp.duchodType !== undefined ? emp.duchodType : (emp.duchod ? 'ČID' : '');
-    const pomer = emp.pomer || 'HPP';
-    const premie = emp.premie || '';
-    const codeNum = emp.code && /^\d+$/.test(String(emp.code).trim()) ? Number(emp.code) : (emp.code || '');
+  for (let slot = 0; slot < totalDataSlots; slot++) {
+    const rowNum = firstDataRow + slot;
+    const emp = orderedEmployees[slot] || null;
 
-    const vals = [
-      codeNum,
-      emp.name || '',
-      cidPid,
-      pomer,
-      st.hoursTotal,
-      st.hoursNight,
-      st.hoursWeekend,
-      st.hoursHoliday,
-      premie,
-      st.vacationDays > 0 ? st.vacationDays : '',
-      st.sickDays > 0 ? st.sickDays : '',
-      '',
-      '',
-      ''
-    ];
-
-    const cells = [];
-    for (let c = 1; c <= 14; c++) {
-      let styleId = 20;
-      if (isLastTracked) {
-        if (c === 1) styleId = 23;
-        else if (c === 2) styleId = 24;
-        else if (c === 3 && cidPid) styleId = 26;
-        else if (c === 4) styleId = 27;
-        else styleId = 25;
-      } else {
-        if (c === 1) styleId = 18;
-        else if (c === 2) styleId = 19;
-        else if (c === 3 && cidPid) styleId = 21;
-        else if (c === 4) styleId = 22;
-        else styleId = 20;
+    // Kdy má řádek dole dvojitou čáru:
+    // 1. Po posledním sledovaném zaměstnanci (nahoře po jednom)
+    // 2. Po každé dvojici ostatních zaměstnanců (po dvou)
+    // 3. Na posledním řádku tabulky těsně nad řádkem "celkem"
+    let hasDoubleBottom = false;
+    if (rowNum === lastGridRow) {
+      hasDoubleBottom = true;
+    } else if (emp && emp.tracked) {
+      if (slot === trackedCount - 1) hasDoubleBottom = true;
+    } else {
+      const regIdx = slot - trackedCount;
+      // Dvojitá čára po každé dvojici u obsazených dvojic (včetně neúplné poslední dvojice končící prázdným řádkem)
+      const regularEmpCount = orderedEmployees.length - trackedCount;
+      const lastPairEndIdx = regularEmpCount > 0 ? Math.ceil(regularEmpCount / 2) * 2 - 1 : -1;
+      if (regIdx >= 0 && regIdx <= lastPairEndIdx && regIdx % 2 === 1) {
+        hasDoubleBottom = true;
       }
-      cells.push(cellXml(c, rowNum, vals[c - 1], styleId));
     }
-    rowsXml.push(makeRow(rowNum, 18, cells));
-  });
 
-  // 6 prázdných řádků pod zaměstnanci pro ruční doplnění (stejně jako na fotce)
-  const extraBlankRows = 6;
-  const lastEmployeeRow = firstDataRow + orderedEmployees.length - 1;
-  const lastGridRow = lastEmployeeRow + extraBlankRows;
-
-  for (let r = lastEmployeeRow + 1; r <= lastGridRow; r++) {
+    const bt = hasDoubleBottom ? 'double' : 'thin';
     const cells = [];
-    for (let c = 1; c <= 14; c++) {
-      cells.push(cellXml(c, r, '', c === 4 ? 22 : 20));
+
+    if (emp) {
+      const st = stats.byEmployee[emp.id];
+      const cidPid = emp.duchodType !== undefined ? emp.duchodType : (emp.duchod ? 'ČID' : '');
+      const pomer = emp.pomer || 'HPP';
+      const premie = (emp.premie || '').toUpperCase();
+      const codeNum = emp.code && /^\d+$/.test(String(emp.code).trim()) ? Number(emp.code) : (emp.code || '');
+
+      const vals = [
+        codeNum,                                    // A: osobní číslo
+        emp.name || '',                             // B: jméno příjmení
+        cidPid,                                     // C: ČID / PID
+        pomer,                                      // D: poměr
+        st.hoursTotal,                              // E: hodiny celkem
+        st.hoursNight,                              // F: hodiny noční
+        st.hoursWeekend,                            // G: hodiny SO+NE
+        st.hoursHoliday,                            // H: hodiny svátek
+        premie,                                     // I: prémie (např. VS)
+        st.vacationDays > 0 ? st.vacationDays : '', // J: dovolená
+        st.sickDays > 0 ? st.sickDays : '',         // K: PND
+        '',                                         // L: §
+        '',                                         // M: NV
+        '',                                         // N: A
+        ''                                          // O: pes
+      ];
+
+      for (let c = 1; c <= TOTAL_COLS; c++) {
+        const l = c === 1 ? 'medium' : (c === 5 ? 'medium' : 'thin');
+        const r = (c === 4 || c === 15) ? 'medium' : 'thin';
+        const h = c === 1 ? 'right' : (c === 2 ? 'left' : 'center');
+        const isBold = c === 3 && Boolean(cidPid);
+        const styleId = reg.getStyleId({ fontId: isBold ? 1 : 0, l, r, t: 'thin', bt, h });
+        cells.push(cellXml(c, rowNum, vals[c - 1], styleId));
+      }
+    } else {
+      for (let c = 1; c <= TOTAL_COLS; c++) {
+        const l = c === 1 ? 'medium' : (c === 5 ? 'medium' : 'thin');
+        const r = (c === 4 || c === 15) ? 'medium' : 'thin';
+        const styleId = reg.getStyleId({ fontId: 0, l, r, t: 'thin', bt, h: 'center' });
+        cells.push(cellXml(c, rowNum, '', styleId));
+      }
     }
-    rowsXml.push(makeRow(r, 18, cells));
+
+    rowsXml.push(makeRow(rowNum, 18, cells));
   }
 
-  // Součtový řádek CELKEM s živými Excel vzorci SUM
+  // --- ŘÁDEK CELKEM (řádek 26 u <=21 lidí) ---
   const totalRow = lastGridRow + 1;
-  const sumCols = [5, 6, 7, 8, 10, 11, 12, 13, 14];
+  const alwaysSumCols = [5, 6, 7, 8];
+  const optionalSumCols = [10, 11, 12, 13, 14, 15];
   const totalCells = [];
-  for (let c = 1; c <= 14; c++) {
-    if (c === 2) {
-      totalCells.push(cellXml(c, totalRow, 'CELKEM', 28));
-    } else if (sumCols.includes(c)) {
+
+  for (let c = 1; c <= TOTAL_COLS; c++) {
+    const l = c === 1 ? 'medium' : (c === 5 ? 'medium' : 'thin');
+    const r = (c === 4 || c === 15) ? 'medium' : 'thin';
+    const h = c === 1 ? 'left' : 'center';
+    const styleId = reg.getStyleId({ fontId: 1, l, r, t: 'double', bt: 'medium', h });
+
+    if (c === 1) {
+      totalCells.push(cellXml(c, totalRow, 'celkem', styleId));
+    } else if (alwaysSumCols.includes(c)) {
       const colL = colLetter(c);
-      totalCells.push(cellXml(c, totalRow, '', c === 4 ? 30 : 29, {
+      totalCells.push(cellXml(c, totalRow, '', styleId, {
         formula: `SUM(${colL}${firstDataRow}:${colL}${lastGridRow})`
       }));
+    } else if (optionalSumCols.includes(c)) {
+      const colL = colLetter(c);
+      totalCells.push(cellXml(c, totalRow, '', styleId, {
+        formula: `IF(SUM(${colL}${firstDataRow}:${colL}${lastGridRow})>0,SUM(${colL}${firstDataRow}:${colL}${lastGridRow}),"")`
+      }));
     } else {
-      totalCells.push(cellXml(c, totalRow, '', c === 4 ? 30 : 29));
+      totalCells.push(cellXml(c, totalRow, '', styleId));
     }
   }
-  rowsXml.push(makeRow(totalRow, 20, totalCells));
+  rowsXml.push(makeRow(totalRow, 19, totalCells));
 
-  const colWidths = [11, 24, 7, 8, 9, 8.5, 8.5, 8.5, 8.5, 10, 7.5, 6, 6, 6];
+  // --- ŘÁDEK DATUM (řádek 27: J27 = "datum:", K27:L27 = aktuální datum) ---
+  const dateRow = totalRow + 1;
+  merges.push(`K${dateRow}:L${dateRow}`);
+  const now = new Date();
+  const dateStr = monthData.updatedAt || `${now.getDate()}.${now.getMonth() + 1}.${now.getFullYear()}`;
+  const dateLabelStyle = reg.getStyleId({ fontId: 0, h: 'right' });
+  const dateValStyle = reg.getStyleId({ fontId: 0, h: 'left' });
+  rowsXml.push(makeRow(dateRow, 18, [
+    cellXml(10, dateRow, 'datum:', dateLabelStyle),
+    cellXml(11, dateRow, dateStr, dateValStyle)
+  ]));
+
+  const colWidths = [11, 24, 7, 7.5, 8.5, 8, 8, 8, 8, 9.5, 7, 5.5, 5.5, 5.5, 6.5];
   const colsXml = colWidths.map((w, i) =>
     `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`
   ).join('');
@@ -438,8 +449,8 @@ function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
   <mergeCells count="${merges.length}">
     ${merges.map((m) => `<mergeCell ref="${m}"/>`).join('\n    ')}
   </mergeCells>
-  <pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>
-  <pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
+  <pageMargins left="0.35" right="0.35" top="0.45" bottom="0.45" header="0.3" footer="0.3"/>
+  <pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="1"/>
 </worksheet>`;
 
   const sheetName = stats.cal.label.slice(0, 31);
@@ -476,7 +487,7 @@ function buildReportXlsxBytes(monthData, orderedEmployees, stats, settings) {
     { name: '_rels/.rels', data: relsXml },
     { name: 'xl/workbook.xml', data: workbookXml },
     { name: 'xl/_rels/workbook.xml.rels', data: workbookRelsXml },
-    { name: 'xl/styles.xml', data: buildStylesXml() },
+    { name: 'xl/styles.xml', data: reg.toXml() },
     { name: 'xl/worksheets/sheet1.xml', data: sheetXml }
   ]);
 }

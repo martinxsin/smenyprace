@@ -448,7 +448,7 @@ tfoot .col-name {
 }
 
 .schedule-table tbody tr.team-break td {
-  border-top: 2px solid #64748b;
+  border-top: 3px double #475569;
 }
 
 .schedule-table tbody tr.tracked-row .col-code,
@@ -457,7 +457,7 @@ tfoot .col-name {
 }
 
 .schedule-table tbody tr.tracked-break td {
-  border-top: 3px solid var(--accent);
+  border-top: 3px double var(--accent);
 }
 
 .emp-tracked-tag {
@@ -928,14 +928,23 @@ tfoot .col-name {
   border-right: 2px solid #475569;
 }
 
-.report-table tr.report-tracked-end td {
-  border-bottom: 2px solid #475569;
+.report-table tr.report-tracked-end td,
+.report-table tr.report-pair-end td {
+  border-bottom: 3px double #475569;
 }
 
 .report-table tfoot td {
   background: var(--surface-subtle);
   font-weight: 700;
-  border-top: 2px solid var(--border-strong);
+  border-top: 3px double #475569;
+}
+
+.report-date-row {
+  margin-top: 8px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--text-muted);
+  padding-right: 24px;
 }
 
 .ta-left {

@@ -22,12 +22,12 @@ function createDemoState() {
   const monthIndex = now.getMonth();
 
   const employees = [
-    { id: 'e0', code: '10001', name: 'Fiala Jan', duchodType: '', pomer: 'HPP', premie: 'vs', tracked: true },
-    { id: 'e1', code: '10101', name: 'Nováková Jana', duchodType: '', pomer: 'HPP', premie: 'vs', team: 'A' },
+    { id: 'e0', code: '10001', name: 'Fiala Jan', duchodType: '', pomer: 'HPP', premie: 'VS', tracked: true },
+    { id: 'e1', code: '10101', name: 'Nováková Jana', duchodType: '', pomer: 'HPP', premie: 'VS', team: 'A' },
     { id: 'e2', code: '10102', name: 'Svoboda Petr', duchodType: '', pomer: 'HPP', premie: '', team: 'A' },
     { id: 'e3', code: '10201', name: 'Dvořáková Lucie', duchodType: '', pomer: 'HPP', premie: '', team: 'B' },
     { id: 'e4', code: '10202', name: 'Černý Tomáš', duchodType: '', pomer: 'HPP', premie: '', team: 'B' },
-    { id: 'e5', code: '10301', name: 'Procházka Marek', duchodType: '', pomer: 'HPP', premie: 'vs', team: 'C' },
+    { id: 'e5', code: '10301', name: 'Procházka Marek', duchodType: '', pomer: 'HPP', premie: 'VS', team: 'C' },
     { id: 'e6', code: '10302', name: 'Kučerová Eva', duchodType: '', pomer: 'HPP', premie: '', team: 'C' },
     { id: 'e7', code: '10401', name: 'Veselý Jakub', duchodType: '', pomer: 'HPP', premie: '', team: 'D' },
     { id: 'e8', code: '10402', name: 'Horáková Petra', duchodType: 'ČID', pomer: 'HPP', premie: '', team: 'D' },
@@ -81,7 +81,7 @@ function createDemoState() {
       targetStaffPerShift: 2,
       excelHeader1: 'Hlídací a detektivní agentura VIDOCQ s.r.o.',
       excelHeader2: 'Hlídací a úklidová agentura s.r.o.',
-      excelHeader3: 'VIDOCQ',
+      excelHeader3: 'VIDOCQ s.r.o.',
       excelObjectName: 'ČSOB Pojišťovna',
       monthlyBilling: ''
     },
@@ -960,10 +960,13 @@ function openReportModal() {
     const st = stats.byEmployee[emp.id];
     const cidPid = getEmpDuchodType(emp);
     const pomer = emp.pomer || 'HPP';
-    const premie = emp.premie || '';
+    const premie = (emp.premie || '').toUpperCase();
     const tr = document.createElement('tr');
-    if (emp.tracked && idx === trackedCount - 1) {
-      tr.classList.add('report-tracked-end');
+    if (emp.tracked) {
+      if (idx === trackedCount - 1) tr.classList.add('report-tracked-end');
+    } else {
+      const regIdx = idx - trackedCount;
+      if (regIdx % 2 === 1) tr.classList.add('report-pair-end');
     }
     tr.innerHTML = `
       <td style="text-align:right">${escapeHtml(emp.code || '')}</td>
@@ -973,10 +976,11 @@ function openReportModal() {
       <td>${formatNum(st.hoursTotal)}</td>
       <td>${formatNum(st.hoursNight)}</td>
       <td>${formatNum(st.hoursWeekend)}</td>
-      <td class="grp-right">${formatNum(st.hoursHoliday)}</td>
-      <td class="grp-right">${escapeHtml(premie)}</td>
+      <td>${formatNum(st.hoursHoliday)}</td>
+      <td>${escapeHtml(premie)}</td>
       <td>${st.vacationDays > 0 ? st.vacationDays : ''}</td>
       <td>${st.sickDays > 0 ? st.sickDays : ''}</td>
+      <td></td>
       <td></td>
       <td></td>
       <td></td>
@@ -986,22 +990,26 @@ function openReportModal() {
 
   document.getElementById('report-foot').innerHTML = `
     <tr>
+      <td class="ta-left">celkem</td>
       <td></td>
-      <td class="ta-left">CELKEM</td>
       <td></td>
       <td class="grp-right"></td>
       <td>${formatNum(stats.totals.hoursTotal)}</td>
       <td>${formatNum(stats.totals.hoursNight)}</td>
       <td>${formatNum(stats.totals.hoursWeekend)}</td>
-      <td class="grp-right">${formatNum(stats.totals.hoursHoliday)}</td>
-      <td class="grp-right"></td>
+      <td>${formatNum(stats.totals.hoursHoliday)}</td>
+      <td></td>
       <td>${stats.totals.vacationDays > 0 ? stats.totals.vacationDays : ''}</td>
       <td>${stats.totals.sickDays > 0 ? stats.totals.sickDays : ''}</td>
       <td></td>
       <td></td>
       <td></td>
+      <td></td>
     </tr>
   `;
+
+  const dateStr = monthData.updatedAt || formatCzechDate(new Date());
+  document.getElementById('report-date-row').textContent = `datum: ${dateStr}`;
 
   document.getElementById('modal-report').showModal();
 }
@@ -1024,7 +1032,7 @@ function exportReportCsv() {
   const stats = calculateMonthStats(monthData, ordered, state.settings);
   const sep = ';';
   const rows = [
-    ['osobní číslo', 'jméno příjmení', 'ČID/PID', 'poměr', 'hodiny celkem', 'noční', 'SO+NE', 'svátek', 'prémie', 'dovolená', 'PND', '§', 'NV', 'A']
+    ['osobní číslo', 'jméno příjmení', 'ČID/PID', 'poměr', 'hodiny celkem', 'noční', 'SO+NE', 'svátek', 'prémie', 'dovolená', 'PND', '§', 'NV', 'A', 'pes']
   ];
   ordered.forEach((emp) => {
     const st = stats.byEmployee[emp.id];
@@ -1037,14 +1045,14 @@ function exportReportCsv() {
       formatNum(st.hoursNight),
       formatNum(st.hoursWeekend),
       formatNum(st.hoursHoliday),
-      emp.premie || '',
+      (emp.premie || '').toUpperCase(),
       st.vacationDays > 0 ? st.vacationDays : '',
       st.sickDays > 0 ? st.sickDays : '',
-      '', '', ''
+      '', '', '', ''
     ]);
   });
   rows.push([
-    '', 'CELKEM', '', '',
+    'celkem', '', '', '',
     formatNum(stats.totals.hoursTotal),
     formatNum(stats.totals.hoursNight),
     formatNum(stats.totals.hoursWeekend),
@@ -1052,7 +1060,7 @@ function exportReportCsv() {
     '',
     stats.totals.vacationDays > 0 ? stats.totals.vacationDays : '',
     stats.totals.sickDays > 0 ? stats.totals.sickDays : '',
-    '', '', ''
+    '', '', '', ''
   ]);
 
   const csv = '\uFEFF' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(sep)).join('\r\n');
@@ -1156,7 +1164,10 @@ function openSettingsModal() {
   document.getElementById('set-target-staff').value = state.settings.targetStaffPerShift;
   document.getElementById('set-excel-h1').value = state.settings.excelHeader1 || DEFAULT_EXCEL_HEADER_1;
   document.getElementById('set-excel-h2').value = state.settings.excelHeader2 || DEFAULT_EXCEL_HEADER_2;
-  document.getElementById('set-excel-h3').value = state.settings.excelHeader3 || DEFAULT_EXCEL_HEADER_3;
+  document.getElementById('set-excel-h3').value =
+    (state.settings.excelHeader3 && state.settings.excelHeader3 !== 'VIDOCQ')
+      ? state.settings.excelHeader3
+      : DEFAULT_EXCEL_HEADER_3;
   document.getElementById('set-excel-obj').value = state.settings.excelObjectName || DEFAULT_EXCEL_OBJECT;
   document.getElementById('set-monthly-billing').value = state.settings.monthlyBilling || '';
   document.getElementById('modal-settings').showModal();

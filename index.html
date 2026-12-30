@@ -155,9 +155,9 @@
                 <th>ČID</th>
                 <th class="grp-right">poměr</th>
                 <th>hodiny</th>
-                <th colspan="3" class="grp-right">hodiny</th>
-                <th class="grp-right"></th>
-                <th colspan="5">dny</th>
+                <th colspan="3">hodiny</th>
+                <th></th>
+                <th colspan="6">dny</th>
               </tr>
               <tr>
                 <th>číslo</th>
@@ -167,19 +167,21 @@
                 <th>celkem</th>
                 <th>noční</th>
                 <th>SO+NE</th>
-                <th class="grp-right">svátek</th>
-                <th class="grp-right">prémie</th>
+                <th>svátek</th>
+                <th>prémie</th>
                 <th>dovolená</th>
                 <th>PND</th>
                 <th>§</th>
                 <th>NV</th>
                 <th>A</th>
+                <th>pes</th>
               </tr>
             </thead>
             <tbody id="report-body"></tbody>
             <tfoot id="report-foot"></tfoot>
           </table>
         </div>
+        <div class="report-date-row" id="report-date-row"></div>
       </div>
       <div class="modal-foot no-print">
         <button type="button" class="btn btn-primary" id="btn-export-xlsx">Stáhnout Excel (.xlsx)</button>
@@ -198,7 +200,7 @@
         <button type="button" class="icon-btn" data-close>✕</button>
       </div>
       <div class="modal-body">
-        <p class="field-help" style="margin:0 0 10px;">Sledovaný zaměstnanec je vždy na 1. řádku oddělený od zbytku. Všichni ostatní se v tabulce automaticky oddělují vodorovnou čarou po dvou (i nově přidaní).</p>
+        <p class="field-help" style="margin:0 0 10px;">Sledovaný zaměstnanec je vždy na 1. řádku oddělený od zbytku. Všichni ostatní se v tabulce automaticky oddělují dvojitou vodorovnou čarou po dvou (i nově přidaní).</p>
         <div id="employees-list" class="emp-list"></div>
         <div class="emp-actions">
           <button type="button" class="btn btn-outline btn-sm" id="btn-add-employee">+ Přidat zaměstnance</button>
@@ -260,8 +262,8 @@
             <input type="text" id="set-excel-h2" placeholder="Hlídací a úklidová agentura s.r.o.">
           </label>
           <label class="field">
-            <span>Hlavička vpravo (L1:N1)</span>
-            <input type="text" id="set-excel-h3" placeholder="VIDOCQ">
+            <span>Hlavička vpravo (L1:O1)</span>
+            <input type="text" id="set-excel-h3" placeholder="VIDOCQ s.r.o.">
           </label>
           <label class="field">
             <span>Objekt v Excelu (E2:G2)</span>
