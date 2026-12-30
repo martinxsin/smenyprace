@@ -175,15 +175,19 @@
   </dialog>
 
   <!-- MODAL: Správa zaměstnanců -->
-  <dialog id="modal-employees" class="modal">
+  <dialog id="modal-employees" class="modal modal-emp">
     <div class="modal-card">
       <div class="modal-head">
         <h2>Zaměstnanci</h2>
         <button type="button" class="icon-btn" data-close>✕</button>
       </div>
       <div class="modal-body">
+        <p class="field-help" style="margin:0 0 10px;">Sledovaný zaměstnanec je vždy na 1. řádku oddělený od zbytku. Všichni ostatní se v tabulce automaticky oddělují vodorovnou čarou po dvou (i nově přidaní).</p>
         <div id="employees-list" class="emp-list"></div>
-        <button type="button" class="btn btn-outline btn-sm" id="btn-add-employee">+ Přidat zaměstnance</button>
+        <div class="emp-actions">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-add-employee">+ Přidat zaměstnance</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-add-tracked">★ Přidat sledovaného (1. řádek)</button>
+        </div>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-primary" id="btn-save-employees">Uložit seznam</button>

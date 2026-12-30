@@ -22,6 +22,7 @@ function createDemoState() {
   const monthIndex = now.getMonth();
 
   const employees = [
+    { id: 'e0', code: '10001', name: 'Fiala Jan', duchod: false, tracked: true },
     { id: 'e1', code: '10101', name: 'Nováková Jana', duchod: false, team: 'A' },
     { id: 'e2', code: '10102', name: 'Svoboda Petr', duchod: false, team: 'A' },
     { id: 'e3', code: '10201', name: 'Dvořáková Lucie', duchod: false, team: 'B' },
@@ -40,14 +41,22 @@ function createDemoState() {
 
   employees.forEach((emp) => {
     const row = {};
-    if (emp.team === 'R') {
-      // Třetí člověk na ranní směny ve všední dny (mimo víkendy a svátky): Po–St / Čt–Pá
-      const dows = emp.id === 'e9' ? [1, 2, 3] : [4, 5];
+    if (emp.tracked) {
+      // Sledovaný zaměstnanec na 1. řádku (ranní Po–St mimo svátky)
       cal.days.forEach((d) => {
-        if (!d.isWeekend && !d.isHoliday && dows.includes(d.dow)) {
+        if (!d.isWeekend && !d.isHoliday && [1, 2, 3].includes(d.dow)) {
           row[d.day] = 'R';
         }
       });
+    } else if (emp.team === 'R') {
+      // Doplnění ranní směny Čt–Pá mimo svátky (druhý v páru připraven jako záskok)
+      if (emp.id === 'e9') {
+        cal.days.forEach((d) => {
+          if (!d.isWeekend && !d.isHoliday && [4, 5].includes(d.dow)) {
+            row[d.day] = 'R';
+          }
+        });
+      }
     } else {
       const offset = teamOffsets[emp.team] || 0;
       for (let d = 1; d <= cal.daysInMonth; d++) {
@@ -83,6 +92,20 @@ function createDemoState() {
       }
     }
   };
+}
+
+/**
+ * Vrátí zaměstnance seřazené tak, aby sledovaní byli vždy nahoře (1. řádek)
+ * a ostatní pod nimi ve svém pořadí (automaticky oddělovaní po dvojicích).
+ */
+function getOrderedEmployees(employees) {
+  const tracked = [];
+  const regular = [];
+  (employees || []).forEach((emp) => {
+    if (emp.tracked) tracked.push(emp);
+    else regular.push(emp);
+  });
+  return [...tracked, ...regular];
 }
 
 function formatCzechDate(d) {
@@ -508,14 +531,23 @@ function renderTable(monthData, stats) {
 
   // --- TBODY ---
   tbody.innerHTML = '';
-  let lastTeam = null;
+  const orderedEmployees = getOrderedEmployees(state.employees);
+  const trackedCount = orderedEmployees.filter((e) => e.tracked).length;
+  let regularIdx = 0;
 
-  state.employees.forEach((emp, empIdx) => {
+  orderedEmployees.forEach((emp) => {
     const tr = document.createElement('tr');
-    if (empIdx > 0 && emp.team && lastTeam && emp.team !== lastTeam) {
-      tr.classList.add('team-break');
+    if (emp.tracked) {
+      tr.classList.add('tracked-row');
+    } else {
+      if (regularIdx === 0 && trackedCount > 0) {
+        tr.classList.add('tracked-break');
+      } else if (regularIdx > 0 && regularIdx % 2 === 0) {
+        // Automatické oddělení vodorovnou čarou po každé dvojici (i pro nově přidané)
+        tr.classList.add('team-break');
+      }
+      regularIdx++;
     }
-    lastTeam = emp.team;
 
     const tdCode = document.createElement('td');
     tdCode.className = 'col-code';
@@ -524,8 +556,10 @@ function renderTable(monthData, stats) {
 
     const tdName = document.createElement('td');
     tdName.className = 'col-name';
-    tdName.title = emp.name;
-    tdName.innerHTML = escapeHtml(emp.name) + (emp.duchod ? '<span class="emp-duchod-tag" title="Důchod">Důch.</span>' : '');
+    tdName.title = emp.tracked ? `${emp.name} (sledovaný – 1. řádek)` : emp.name;
+    const star = emp.tracked ? '<span class="emp-tracked-tag" title="Sledovaný zaměstnanec">★</span>' : '';
+    const duchod = emp.duchod ? '<span class="emp-duchod-tag" title="Důchod">Důch.</span>' : '';
+    tdName.innerHTML = star + escapeHtml(emp.name) + duchod;
     tr.appendChild(tdName);
 
     const empShifts = (monthData.shifts && monthData.shifts[emp.id]) || {};
@@ -712,7 +746,8 @@ function toggleDayOverride(day) {
 }
 
 function focusCell(empIdx, day) {
-  const emp = state.employees[empIdx];
+  const ordered = getOrderedEmployees(state.employees);
+  const emp = ordered[empIdx];
   if (!emp) return;
   const el = document.querySelector(`.shift-cell[data-emp="${emp.id}"][data-day="${day}"]`);
   if (el) el.focus();
@@ -764,7 +799,8 @@ function updateNextMonthPreview() {
 
 function openReportModal() {
   const monthData = getActiveMonth();
-  const stats = calculateMonthStats(monthData, state.employees, state.settings);
+  const ordered = getOrderedEmployees(state.employees);
+  const stats = calculateMonthStats(monthData, ordered, state.settings);
 
   document.getElementById('report-subtitle').textContent =
     `${stats.cal.label} · ${state.settings.objectName} · Pracovních dnů: ${stats.cal.workdaysCount}`;
@@ -777,7 +813,7 @@ function openReportModal() {
 
   const fmtDash = (v) => (v === 0 ? '--' : formatNum(v));
 
-  state.employees.forEach((emp, idx) => {
+  ordered.forEach((emp, idx) => {
     const st = stats.byEmployee[emp.id];
     const tr = document.createElement('tr');
     tr.innerHTML = `
@@ -815,12 +851,13 @@ function openReportModal() {
 
 function exportReportCsv() {
   const monthData = getActiveMonth();
-  const stats = calculateMonthStats(monthData, state.employees, state.settings);
+  const ordered = getOrderedEmployees(state.employees);
+  const stats = calculateMonthStats(monthData, ordered, state.settings);
   const sep = ';';
   const rows = [
     ['sl.č.', 'Jméno', 'Důchod', 'Prac. dny', 'Celkem (h)', 'Noc (h)', 'Víkend (h)', 'Svátek (h)', 'Dovolená (dny)', 'Nemoc (dny)']
   ];
-  state.employees.forEach((emp, idx) => {
+  ordered.forEach((emp, idx) => {
     const st = stats.byEmployee[emp.id];
     rows.push([
       emp.code || '',
@@ -850,30 +887,50 @@ function exportReportCsv() {
 }
 
 function openEmployeesModal() {
-  renderEmployeesEditor(state.employees);
+  renderEmployeesEditor(getOrderedEmployees(state.employees));
   document.getElementById('modal-employees').showModal();
+}
+
+function createEmployeeEditorRow(emp) {
+  const row = document.createElement('div');
+  row.className = 'emp-row';
+  row.dataset.id = emp.id;
+  row.innerHTML = `
+    <div class="move-btns">
+      <button type="button" class="move-btn emp-up" title="Posunout nahoru">↑</button>
+      <button type="button" class="move-btn emp-down" title="Posunout dolů">↓</button>
+    </div>
+    <input type="text" class="emp-code" value="${escapeAttr(emp.code || '')}" placeholder="10101">
+    <input type="text" class="emp-name" value="${escapeAttr(emp.name || '')}" placeholder="Příjmení Jméno">
+    <label title="Oddělit na 1. řádek ke sledování"><input type="checkbox" class="emp-tracked"${emp.tracked ? ' checked' : ''}> ★ 1. ř.</label>
+    <label><input type="checkbox" class="emp-duchod"${emp.duchod ? ' checked' : ''}> Ano</label>
+    <button type="button" class="icon-btn emp-del" title="Odebrat">✕</button>
+  `;
+  row.querySelector('.emp-up').onclick = () => {
+    const prev = row.previousElementSibling;
+    if (prev && prev.dataset.id) {
+      row.parentElement.insertBefore(row, prev);
+    }
+  };
+  row.querySelector('.emp-down').onclick = () => {
+    const next = row.nextElementSibling;
+    if (next && next.dataset.id) {
+      row.parentElement.insertBefore(next, row);
+    }
+  };
+  row.querySelector('.emp-del').onclick = () => row.remove();
+  return row;
 }
 
 function renderEmployeesEditor(list) {
   const wrap = document.getElementById('employees-list');
   wrap.innerHTML = `
     <div class="emp-row emp-row-head">
-      <span>sl.č.</span><span>Jméno</span><span>Směna</span><span>Důchod</span><span></span>
+      <span>Pořadí</span><span>sl.č.</span><span>Jméno</span><span>Sledovat</span><span>Důchod</span><span></span>
     </div>
   `;
   list.forEach((emp) => {
-    const row = document.createElement('div');
-    row.className = 'emp-row';
-    row.dataset.id = emp.id;
-    row.innerHTML = `
-      <input type="text" class="emp-code" value="${escapeAttr(emp.code || '')}" placeholder="10101">
-      <input type="text" class="emp-name" value="${escapeAttr(emp.name || '')}" placeholder="Příjmení Jméno">
-      <input type="text" class="emp-team" value="${escapeAttr(emp.team || '')}" placeholder="A / B / C">
-      <label><input type="checkbox" class="emp-duchod"${emp.duchod ? ' checked' : ''}> Ano</label>
-      <button type="button" class="icon-btn emp-del" title="Odebrat">✕</button>
-    `;
-    row.querySelector('.emp-del').onclick = () => row.remove();
-    wrap.appendChild(row);
+    wrap.appendChild(createEmployeeEditorRow(emp));
   });
 }
 
@@ -887,7 +944,7 @@ function saveEmployeesFromModal() {
       id: row.dataset.id,
       code: row.querySelector('.emp-code').value.trim(),
       name,
-      team: row.querySelector('.emp-team').value.trim(),
+      tracked: row.querySelector('.emp-tracked').checked,
       duchod: row.querySelector('.emp-duchod').checked
     });
   });
@@ -895,7 +952,7 @@ function saveEmployeesFromModal() {
     alert('V seznamu musí zůstat alespoň jeden zaměstnanec.');
     return;
   }
-  state.employees = updated;
+  state.employees = getOrderedEmployees(updated);
   saveState();
   renderAll();
   document.getElementById('modal-employees').close();
@@ -1031,12 +1088,13 @@ function initApp() {
 
     const empId = cell.dataset.emp;
     const day = Number(cell.dataset.day);
-    const empIdx = state.employees.findIndex((x) => x.id === empId);
+    const ordered = getOrderedEmployees(state.employees);
+    const empIdx = ordered.findIndex((x) => x.id === empId);
     const daysInMonth = getMonthCalendar(getActiveMonth().year, getActiveMonth().monthIndex).daysInMonth;
 
     if (e.key === 'ArrowRight') { e.preventDefault(); focusCell(empIdx, Math.min(daysInMonth, day + 1)); return; }
     if (e.key === 'ArrowLeft') { e.preventDefault(); focusCell(empIdx, Math.max(1, day - 1)); return; }
-    if (e.key === 'ArrowDown') { e.preventDefault(); focusCell(Math.min(state.employees.length - 1, empIdx + 1), day); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); focusCell(Math.min(ordered.length - 1, empIdx + 1), day); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); focusCell(Math.max(0, empIdx - 1), day); return; }
 
     const k = e.key.toLowerCase();
@@ -1082,18 +1140,29 @@ function initApp() {
   // Zaměstnanci
   document.getElementById('btn-add-employee').addEventListener('click', () => {
     const wrap = document.getElementById('employees-list');
-    const row = document.createElement('div');
-    row.className = 'emp-row';
-    row.dataset.id = 'e_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
-    row.innerHTML = `
-      <input type="text" class="emp-code" placeholder="10501">
-      <input type="text" class="emp-name" placeholder="Příjmení Jméno">
-      <input type="text" class="emp-team" placeholder="A">
-      <label><input type="checkbox" class="emp-duchod"> Ano</label>
-      <button type="button" class="icon-btn emp-del" title="Odebrat">✕</button>
-    `;
-    row.querySelector('.emp-del').onclick = () => row.remove();
+    const row = createEmployeeEditorRow({
+      id: 'e_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      code: '',
+      name: '',
+      tracked: false,
+      duchod: false
+    });
     wrap.appendChild(row);
+    row.querySelector('.emp-name').focus();
+  });
+
+  document.getElementById('btn-add-tracked').addEventListener('click', () => {
+    const wrap = document.getElementById('employees-list');
+    const row = createEmployeeEditorRow({
+      id: 'e_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      code: '',
+      name: '',
+      tracked: true,
+      duchod: false
+    });
+    const firstDataRow = wrap.querySelector('.emp-row[data-id]');
+    if (firstDataRow) wrap.insertBefore(row, firstDataRow);
+    else wrap.appendChild(row);
     row.querySelector('.emp-name').focus();
   });
 

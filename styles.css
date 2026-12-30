@@ -448,7 +448,24 @@ tfoot .col-name {
 }
 
 .schedule-table tbody tr.team-break td {
-  border-top: 2px solid var(--border-strong);
+  border-top: 2px solid #64748b;
+}
+
+.schedule-table tbody tr.tracked-row .col-code,
+.schedule-table tbody tr.tracked-row .col-name {
+  background: #eff6ff;
+}
+
+.schedule-table tbody tr.tracked-break td {
+  border-top: 3px solid var(--accent);
+}
+
+.emp-tracked-tag {
+  display: inline-block;
+  color: var(--accent);
+  font-size: 11px;
+  margin-right: 4px;
+  vertical-align: middle;
 }
 
 .shift-cell {
@@ -765,6 +782,10 @@ tfoot .col-name {
 }
 
 /* Seznam zaměstnanců */
+.modal-emp {
+  max-width: 580px;
+}
+
 .emp-list {
   display: flex;
   flex-direction: column;
@@ -774,9 +795,38 @@ tfoot .col-name {
 
 .emp-row {
   display: grid;
-  grid-template-columns: 72px 1fr 78px 60px 28px;
+  grid-template-columns: 48px 66px 1fr 66px 62px 28px;
   gap: 6px;
   align-items: center;
+}
+
+.move-btns {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.move-btn {
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.move-btn:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.emp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .emp-row input[type="text"] {
