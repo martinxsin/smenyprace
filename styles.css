@@ -737,6 +737,23 @@ tfoot .col-name {
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
+.stat-head-vac-toggle {
+  cursor: pointer;
+  text-decoration: underline dotted var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.stat-head-vac-toggle:hover {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  color: var(--accent);
+}
+
+.stat-head-toggle-active {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  text-decoration-color: var(--accent);
+}
+
 .note-head-input {
   width: 100%;
   height: 30px;

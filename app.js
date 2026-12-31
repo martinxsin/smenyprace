@@ -476,13 +476,20 @@ function inferNextMonthShifts(prevMonthData, employees, nextCalOrDays) {
  * STAV APLIKACE A LOCALSTORAGE
  * ============================================================================ */
 
+const VAC_MODE_STORAGE_KEY = 'smenyprace_vac_mode';
+
 let state = null;
 let viewMode = 'hours'; // 'hours' | 'shifts'
+let vacationViewMode = 'days'; // 'days' | 'hours' (1 den = 7,5 h)
 let activeTool = 'keyboard'; // 'keyboard' | 'R' | 'N' | 'RN' | 'D' | 'Ne' | 'X' | '' | 'color:green' | 'color:red' | 'color:blue' | 'color:'
 let selectedCell = null; // { empId, day }
 let isDragging = false;
 let dragEmpId = null;
 let dragColorValue = null;
+
+function getVacationDayHours() {
+  return (state && state.settings && Number(state.settings.contractHoursPerDay)) || 7.5;
+}
 let colorMenuCellKey = null;
 let saveTimer = null;
 
@@ -658,13 +665,27 @@ function renderTable(monthData, stats) {
     headTr.appendChild(th);
   });
 
+  const vacDayH = getVacationDayHours();
+  const vacIsHours = vacationViewMode === 'hours';
+  const vacHeader = vacIsHours
+    ? {
+        label: 'D h',
+        title: `Dovolená v hodinách (1 den = ${formatNum(vacDayH)} h)\nKlikni pro přepnutí zpět na dny`,
+        isVacToggle: true
+      }
+    : {
+        label: 'D',
+        title: `Dovolená (dny)\nKlikni na D pro přepnutí na hodiny (1 den = ${formatNum(vacDayH)} h)`,
+        isVacToggle: true
+      };
+
   const statHeaders = viewMode === 'hours'
     ? [
         { label: 'C', title: 'Celkem hodin' },
         { label: 'N', title: 'Noční hodiny' },
         { label: 'Sv', title: 'Sváteční hodiny' },
         { label: 'SoNe', title: 'Víkendové hodiny' },
-        { label: 'D', title: 'Dovolená (dny)' },
+        vacHeader,
         { label: 'Ne', title: 'Nemoc (dny)' }
       ]
     : [
@@ -672,13 +693,18 @@ function renderTable(monthData, stats) {
         { label: 'N sm', title: 'Počet nočních směn' },
         { label: 'Sv', title: 'Sváteční hodiny' },
         { label: 'SoNe', title: 'Víkendové hodiny' },
-        { label: 'D', title: 'Dovolená (dny)' },
+        vacHeader,
         { label: 'Ne', title: 'Nemoc (dny)' }
       ];
 
   statHeaders.forEach((h, i) => {
     const th = document.createElement('th');
-    th.className = `col-stat${i === 0 ? ' col-stat-first' : ''}`;
+    let cls = `col-stat${i === 0 ? ' col-stat-first' : ''}`;
+    if (h.isVacToggle) {
+      cls += ' stat-head-vac-toggle';
+      if (vacIsHours) cls += ' stat-head-toggle-active';
+    }
+    th.className = cls;
     th.textContent = h.label;
     th.title = h.title;
     headTr.appendChild(th);
@@ -765,7 +791,9 @@ function renderTable(monthData, stats) {
       : ['shiftsTotal', 'nCount', 'hoursHoliday', 'hoursWeekend', 'vacationDays', 'sickDays'];
 
     statKeys.forEach((key, i) => {
-      const v = st[key];
+      const rawVal = st[key];
+      const isVacHoursCell = key === 'vacationDays' && vacIsHours;
+      const v = isVacHoursCell ? Math.round(rawVal * vacDayH * 100) / 100 : rawVal;
       const isManual = typeof st.overrides[key] === 'number' && !Number.isNaN(st.overrides[key]);
       const td = document.createElement('td');
       let cls = `col-stat stat-editable${i === 0 ? ' col-stat-first' : ''}`;
@@ -776,6 +804,7 @@ function renderTable(monthData, stats) {
       td.dataset.emp = emp.id;
       td.dataset.stat = key;
       td.dataset.val = v;
+      if (isVacHoursCell) td.dataset.vacHours = '1';
       td.textContent = formatNum(v);
       applyCellHighlight(td, `stat:${emp.id}:${i}`);
 
@@ -786,8 +815,17 @@ function renderTable(monthData, stats) {
       if (key === 'hoursHoliday' && st.prevMonthHolidayCarryHours > 0) {
         tips.push(`Včetně +${formatNum(st.prevMonthHolidayCarryHours)} h z noční z posledního dne předchozího měsíce`);
       }
+      if (key === 'vacationDays' && rawVal > 0) {
+        const hoursEq = Math.round(rawVal * vacDayH * 100) / 100;
+        if (isVacHoursCell) {
+          tips.push(`Dovolená: ${formatNum(hoursEq)} h (${formatNum(rawVal)} dnů × ${formatNum(vacDayH)} h)`);
+        } else {
+          tips.push(`Dovolená: ${formatNum(rawVal)} dnů (${formatNum(hoursEq)} h)`);
+        }
+      }
       if (isManual) {
-        tips.push(`Ručně upraveno: ${formatNum(v)} (automatický výpočet: ${formatNum(st.computed[key])})`);
+        const autoDisplay = isVacHoursCell ? Math.round(st.computed[key] * vacDayH * 100) / 100 : st.computed[key];
+        tips.push(`Ručně upraveno: ${formatNum(v)} (automatický výpočet: ${formatNum(autoDisplay)})`);
         tips.push('Klikni pro úpravu, vymaž obsah pro návrat k výpočtu');
       } else {
         tips.push('Klikni pro ruční úpravu (lze zadat i +6 nebo -3,5)');
@@ -1115,6 +1153,7 @@ function startStatCellEdit(td) {
   const empId = td.dataset.emp;
   const statKey = td.dataset.stat;
   const currentVal = Number(td.dataset.val) || 0;
+  const isVacHours = td.dataset.vacHours === '1';
 
   const input = document.createElement('input');
   input.type = 'text';
@@ -1141,7 +1180,10 @@ function startStatCellEdit(td) {
     if (parsed === null) {
       setStatOverride(empId, statKey, null);
     } else if (parsed !== currentVal || prevManual !== undefined) {
-      setStatOverride(empId, statKey, parsed);
+      const storeVal = isVacHours
+        ? Math.round((parsed / getVacationDayHours()) * 10000) / 10000
+        : parsed;
+      setStatOverride(empId, statKey, storeVal);
     } else {
       renderAll();
     }
@@ -1654,6 +1696,11 @@ function escapeAttr(s) {
 
 function initApp() {
   state = loadState();
+  try {
+    if (localStorage.getItem(VAC_MODE_STORAGE_KEY) === 'hours') {
+      vacationViewMode = 'hours';
+    }
+  } catch (_) {}
   renderAll();
 
   // Přepínání měsíců
@@ -1756,6 +1803,17 @@ function initApp() {
         setCellColor(key, nextColor);
         return;
       }
+    }
+
+    const vacHead = e.target.closest('th.stat-head-vac-toggle');
+    if (vacHead && e.button === 0) {
+      e.preventDefault();
+      vacationViewMode = vacationViewMode === 'hours' ? 'days' : 'hours';
+      try {
+        localStorage.setItem(VAC_MODE_STORAGE_KEY, vacationViewMode);
+      } catch (_) {}
+      renderAll();
+      return;
     }
 
     const noteHead = e.target.closest('th.note-head-editable');
