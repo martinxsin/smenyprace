@@ -563,7 +563,7 @@ tfoot .col-name {
 
 /* Buňky směn */
 .schedule-table tbody tr {
-  height: 31px;
+  height: 33px;
 }
 
 .schedule-table tbody tr.team-break td {
@@ -590,7 +590,7 @@ tfoot .col-name {
 .shift-cell {
   cursor: pointer;
   font-weight: 700;
-  font-size: 11px;
+  font-size: 14px;
   position: relative;
   outline: none;
 }
@@ -611,23 +611,28 @@ tfoot .col-name {
 .shift-val-RN {
   color: var(--text);
 }
+.shift-val-RN,
+.shift-val-Ne {
+  font-size: 12.5px;
+  letter-spacing: -0.02em;
+}
 .shift-val-D { background: var(--shift-D-bg) !important; color: var(--shift-D-fg); }
 .shift-val-Ne { background: var(--shift-Ne-bg) !important; color: var(--shift-Ne-fg); }
 .shift-val-X { color: #64748b; }
 .shift-val-num {
   color: var(--text);
-  font-size: 10.5px;
-  letter-spacing: -0.02em;
+  font-size: 12.5px;
+  letter-spacing: -0.03em;
 }
 
 .shift-inline-input {
   width: 100%;
-  height: 29px;
+  height: 31px;
   border: 2px solid var(--accent);
   background: #ffffff;
   color: var(--text);
   font-family: inherit;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   text-align: center;
   padding: 0;
@@ -1403,11 +1408,13 @@ body.color-paint-mode .schedule-table tbody td[data-cell-key]:hover {
   }
 
   .shift-cell {
-    font-size: 8px;
+    font-size: 10px;
   }
 
+  .shift-val-RN,
+  .shift-val-Ne,
   .shift-val-num {
-    font-size: 7.5px;
+    font-size: 8.5px;
   }
 
   .shift-cell.cell-selected,
