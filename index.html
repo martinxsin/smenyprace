@@ -56,7 +56,7 @@
     <section class="paintbar no-print" aria-label="Rychlé zadávání směn">
       <div class="paint-tools" role="radiogroup" aria-label="Nástroj pro zadávání do buněk">
         <span class="paint-label">Zadávání:</span>
-        <button class="tool-btn active" data-tool="keyboard" title="Klikni na buňku a piš směny na klávesnici (R, N, C/2, D, M, X, Mezera, Šipky)">Klávesnice</button>
+        <button class="tool-btn active" data-tool="keyboard" title="Klikni na buňku a piš směny (R, N, C, D, M, X) nebo počet hodin (0–9, případně 2× klik)">Klávesnice</button>
         <button class="tool-btn" data-tool="R" title="Malovat Ranní (klikni nebo táhni myší)">R – Ranní</button>
         <button class="tool-btn" data-tool="N" title="Malovat Noční (klikni nebo táhni myší)">N – Noční</button>
         <button class="tool-btn" data-tool="RN" title="Malovat Ranní + Noční (24 h)">RN</button>
@@ -76,17 +76,18 @@
       <div class="month-meta">
         <span id="meta-baseline" class="meta-chip" title="Pracovní dny × smluvní hodiny">Základ: –</span>
         <span id="meta-holidays" class="meta-chip" title="Automaticky načtené státní svátky ČR">Svátky: –</span>
-        <span class="meta-hint">Tip: klik na číslo dne změní svátek/víkend · pravý klik na buňku = barva</span>
+        <span class="meta-hint">Tip: klik na číslo dne změní svátek/víkend · 2× klik = hodiny · pravý klik = barva</span>
       </div>
 
       <div class="kbd-hint" id="kbd-hint">
         <span class="kbd-hint-label">Klávesnice:</span>
         <span><kbd>R</kbd> ranní</span>
         <span><kbd>N</kbd> noční</span>
-        <span><kbd>C</kbd>/<kbd>2</kbd> RN</span>
+        <span><kbd>C</kbd> RN</span>
         <span><kbd>D</kbd> dovolená</span>
         <span><kbd>M</kbd> nemoc</span>
         <span><kbd>X</kbd> nemůže</span>
+        <span><kbd>0–9</kbd> hodiny (<kbd>Enter</kbd>)</span>
         <span><kbd>Mezera</kbd> smazat a dál</span>
         <span><kbd>Del</kbd> smazat</span>
         <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> pohyb</span>

@@ -142,6 +142,36 @@ function shortenName(name) {
 }
 
 /**
+ * Pokud buňka obsahuje číslo (např. "8", "7,5", "6.5"), vrátí počet hodin (> 0 a <= 24), jinak null.
+ */
+function parseCellHours(raw) {
+  const s = String(raw == null ? '' : raw).trim().replace(',', '.');
+  if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  const num = Number(s);
+  if (!Number.isFinite(num) || num <= 0 || num > 24) return null;
+  return Math.round(num * 100) / 100;
+}
+
+/**
+ * Normalizuje ruční zápis do buňky směny (R/N/RN/D/Ne/X, číslo hodin > 0 až 24, nebo prázdné).
+ * Vrací undefined pro neplatný vstup.
+ */
+function normalizeShiftOrHoursInput(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (s === '') return '';
+  const lower = s.toLowerCase();
+  if (lower === 'r') return 'R';
+  if (lower === 'n') return 'N';
+  if (lower === 'rn' || lower === 'c') return 'RN';
+  if (lower === 'd') return 'D';
+  if (lower === 'ne' || lower === 'm') return 'Ne';
+  if (lower === 'x') return 'X';
+  const hours = parseCellHours(s);
+  if (hours !== null) return formatNum(hours);
+  return undefined;
+}
+
+/**
  * Zjistí zaměstnance, kteří měli na poslední den předchozího měsíce noční směnu (N nebo RN).
  */
 function extractLastDayNights(prevMonthData, employees) {
@@ -210,6 +240,9 @@ function calculateMonthStats(monthData, employees, settings, prevMonthData = nul
     let neCount = 0;
     let wkCount = 0;
     let holCount = 0;
+    let customHours = 0;
+    let customWeekendHours = 0;
+    let customHolidayHours = 0;
 
     for (let i = 0; i < cal.daysInMonth; i++) {
       const val = String(rowShifts[i + 1] || '').trim();
@@ -245,6 +278,14 @@ function calculateMonthStats(monthData, employees, settings, prevMonthData = nul
 
       if (val === 'D') dCount++;
       if (val === 'Ne') neCount++;
+
+      // Číselný zápis hodin přímo v buňce (např. 8, 6, 7,5)
+      const numH = parseCellHours(val);
+      if (numH !== null) {
+        customHours += numH;
+        if (isW0) customWeekendHours += numH;
+        if (isH0) customHolidayHours += numH;
+      }
     }
 
     // Pokud je 1. den tohoto měsíce svátek a člověk měl noční poslední den předchozího měsíce,
@@ -265,12 +306,12 @@ function calculateMonthStats(monthData, employees, settings, prevMonthData = nul
     }
 
     const computed = {
-      shiftsTotal: rCount + nCount,
+      shiftsTotal: Math.round((rCount + nCount + customHours / shiftH) * 100) / 100,
       nCount,
-      hoursTotal: Math.round((rCount + nCount) * shiftH * 100) / 100,
+      hoursTotal: Math.round(((rCount + nCount) * shiftH + customHours) * 100) / 100,
       hoursNight: Math.round(nCount * nightH * 100) / 100,
-      hoursHoliday: Math.round(holCount * shiftH * 100) / 100,
-      hoursWeekend: Math.round(wkCount * shiftH * 100) / 100,
+      hoursHoliday: Math.round((holCount * shiftH + customHolidayHours) * 100) / 100,
+      hoursWeekend: Math.round((wkCount * shiftH + customWeekendHours) * 100) / 100,
       vacationDays: dCount,
       sickDays: neCount
     };
@@ -704,13 +745,16 @@ function renderTable(monthData, stats) {
       const val = empShifts[d.day] || '';
       const prevIsW = idx > 0 && cal.days[idx - 1].isWeekend;
       const weekEdge = idx > 0 && d.isWeekend !== prevIsW ? ' week-edge-left' : '';
+      const numHours = parseCellHours(val);
+      const valCls = !val ? '' : (numHours !== null ? ' shift-val-num' : ' shift-val-' + val);
 
-      td.className = `col-day shift-cell${d.type ? ' day-type-' + d.type : ''}${weekEdge}${val ? ' shift-val-' + val : ''}`;
+      td.className = `col-day shift-cell${d.type ? ' day-type-' + d.type : ''}${weekEdge}${valCls}`;
       td.dataset.emp = emp.id;
       td.dataset.day = d.day;
       td.tabIndex = 0;
       td.textContent = val;
       if (val === 'X') td.title = 'Nemůže do práce';
+      else if (numHours !== null) td.title = `Odpracováno: ${formatNum(numHours)} h (2× klik pro úpravu)`;
       applyCellHighlight(td, `shift:${emp.id}:${d.day}`);
       tr.appendChild(td);
     });
@@ -940,6 +984,92 @@ function toggleDayOverride(day) {
 
   saveState();
   renderAll();
+}
+
+/**
+ * Otevře inline editor přímo v buňce směny pro zadání počtu hodin (např. 8, 7,5, 10)
+ * nebo kódu směny (R, N, RN, D, Ne, X).
+ */
+function startShiftCellEdit(td, initialChar = null) {
+  if (!td || td.querySelector('input.shift-inline-input')) return;
+  const empId = td.dataset.emp;
+  const day = Number(td.dataset.day);
+  const monthData = getActiveMonth();
+  const currentVal = (monthData.shifts && monthData.shifts[empId] && monthData.shifts[empId][day]) || '';
+  const ordered = getOrderedEmployees(state.employees);
+  const empIdx = ordered.findIndex((x) => x.id === empId);
+  const daysInMonth = getMonthCalendar(monthData.year, monthData.monthIndex).daysInMonth;
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'shift-inline-input';
+  input.maxLength = 5;
+  input.inputMode = 'decimal';
+  input.value = initialChar !== null ? initialChar : currentVal;
+
+  td.textContent = '';
+  td.appendChild(input);
+  input.focus();
+  if (initialChar !== null) {
+    const len = input.value.length;
+    input.setSelectionRange(len, len);
+  } else {
+    input.select();
+  }
+
+  let done = false;
+  const commit = (moveRow = 0, moveDay = 0, refocus = true) => {
+    if (done) return;
+    done = true;
+
+    const normalized = normalizeShiftOrHoursInput(input.value);
+    const nextRow = Math.max(0, Math.min(ordered.length - 1, empIdx + moveRow));
+    const nextDay = Math.max(1, Math.min(daysInMonth, day + moveDay));
+    const nextEmpId = ordered[nextRow] ? ordered[nextRow].id : empId;
+
+    selectedCell = { empId: nextEmpId, day: nextDay };
+
+    if (normalized !== undefined && normalized !== currentVal) {
+      setCellShift(empId, day, normalized);
+    } else {
+      renderAll();
+    }
+
+    if (refocus) {
+      selectCell(nextEmpId, nextDay, true);
+    }
+  };
+
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commit(0, 1, true);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      commit(0, e.shiftKey ? -1 : 1, true);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      commit(1, 0, true);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      commit(-1, 0, true);
+    } else if (e.key === 'ArrowRight' && input.selectionEnd === input.value.length) {
+      e.preventDefault();
+      commit(0, 1, true);
+    } else if (e.key === 'ArrowLeft' && input.selectionStart === 0) {
+      e.preventDefault();
+      commit(0, -1, true);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      done = true;
+      selectedCell = { empId, day };
+      renderAll();
+      selectCell(empId, day, true);
+    }
+  });
+
+  input.addEventListener('blur', () => commit(0, 0, false));
 }
 
 /**
@@ -1609,7 +1739,7 @@ function initApp() {
 
   table.addEventListener('mousedown', (e) => {
     closeColorMenu();
-    if (e.target.closest('input.stat-inline-input, input.note-inline-input, input.note-head-input')) return;
+    if (e.target.closest('input.shift-inline-input, input.stat-inline-input, input.note-inline-input, input.note-head-input')) return;
 
     // Režim barevného zvýraznění funguje na libovolnou buňku v těle tabulky
     if (isColorTool() && e.button === 0) {
@@ -1724,6 +1854,15 @@ function initApp() {
     });
   }
 
+  table.addEventListener('dblclick', (e) => {
+    if (e.target.closest('input')) return;
+    if (activeTool !== 'keyboard') return;
+    const cell = e.target.closest('.shift-cell');
+    if (!cell) return;
+    e.preventDefault();
+    startShiftCellEdit(cell, null);
+  });
+
   table.addEventListener('focusin', (e) => {
     const cell = e.target.closest('.shift-cell');
     if (!cell) return;
@@ -1802,6 +1941,19 @@ function initApp() {
       return;
     }
 
+    const activeCellEl = targetCell || document.querySelector(`.shift-cell[data-emp="${empId}"][data-day="${day}"]`);
+    if (e.key === 'F2' && activeCellEl) {
+      e.preventDefault();
+      startShiftCellEdit(activeCellEl, null);
+      return;
+    }
+
+    if (/^[0-9]$/.test(e.key) && activeCellEl) {
+      e.preventDefault();
+      startShiftCellEdit(activeCellEl, e.key);
+      return;
+    }
+
     const writeAndMove = (val, nextDay) => {
       e.preventDefault();
       selectedCell = { empId, day: nextDay };
@@ -1814,7 +1966,7 @@ function initApp() {
       writeAndMove('R', Math.min(daysInMonth, day + 1));
     } else if (k === 'n') {
       writeAndMove('N', Math.min(daysInMonth, day + 1));
-    } else if (k === 'c' || k === '2' || e.code === 'Digit2' || e.code === 'Numpad2') {
+    } else if (k === 'c') {
       writeAndMove('RN', Math.min(daysInMonth, day + 1));
     } else if (k === 'd') {
       writeAndMove('D', Math.min(daysInMonth, day + 1));
@@ -1977,7 +2129,7 @@ function initApp() {
 
         // Nerušit uživatele, pokud právě píše do inline editoru buňky
         const activeEl = document.activeElement;
-        const isInlineEditing = activeEl && activeEl.matches('input.stat-inline-input, input.note-inline-input, input.note-head-input');
+        const isInlineEditing = activeEl && activeEl.matches('input.shift-inline-input, input.stat-inline-input, input.note-inline-input, input.note-head-input');
         if (!isInlineEditing) {
           renderAll();
         }
@@ -2050,6 +2202,8 @@ if (typeof module !== 'undefined' && module.exports) {
     inferNextMonthShifts,
     shortenName,
     createDemoState,
-    parseStatInput
+    parseStatInput,
+    parseCellHours,
+    normalizeShiftOrHoursInput
   };
 }
