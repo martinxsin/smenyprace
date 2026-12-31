@@ -379,6 +379,42 @@ html, body {
   color: var(--text-muted);
 }
 
+.kbd-hint {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.kbd-hint[hidden] {
+  display: none;
+}
+
+.kbd-hint-label {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.kbd-hint kbd {
+  display: inline-block;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 5px;
+  line-height: 1.5;
+  margin-right: 2px;
+}
+
 /* Hlavní tabulka */
 .sheet-wrap {
   background: var(--surface);
@@ -540,8 +576,9 @@ tfoot .col-name {
   z-index: 1;
 }
 
-.shift-cell:focus {
-  box-shadow: inset 0 0 0 2px var(--accent);
+.shift-cell:focus,
+.shift-cell.cell-selected {
+  box-shadow: inset 0 0 0 2.5px var(--accent);
   z-index: 2;
 }
 
@@ -1221,6 +1258,11 @@ tfoot .col-name {
 
   .shift-cell {
     font-size: 8px;
+  }
+
+  .shift-cell.cell-selected,
+  .shift-cell:focus {
+    box-shadow: none !important;
   }
 
   .foot-label {

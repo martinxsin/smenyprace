@@ -54,9 +54,9 @@
 
     <!-- Nástrojová lišta pro rychlé zadávání směn -->
     <section class="paintbar no-print" aria-label="Rychlé zadávání směn">
-      <div class="paint-tools" role="radiogroup" aria-label="Nástroj pro klikání do buněk">
+      <div class="paint-tools" role="radiogroup" aria-label="Nástroj pro zadávání do buněk">
         <span class="paint-label">Zadávání:</span>
-        <button class="tool-btn active" data-tool="cycle" title="Kliknutím přepíná směny, nebo piš přímo na klávesnici (R, N, D, Del)">Klik / klávesnice</button>
+        <button class="tool-btn active" data-tool="keyboard" title="Klikni na buňku a piš směny na klávesnici (R, N, C/2, D, M, Mezera, Šipky)">Klávesnice</button>
         <button class="tool-btn shift-pill-R" data-tool="R" title="Malovat Ranní (klikni nebo táhni myší)">R – Ranní</button>
         <button class="tool-btn shift-pill-N" data-tool="N" title="Malovat Noční (klikni nebo táhni myší)">N – Noční</button>
         <button class="tool-btn shift-pill-RN" data-tool="RN" title="Malovat Ranní + Noční (24 h)">RN</button>
@@ -69,6 +69,18 @@
         <span id="meta-baseline" class="meta-chip" title="Pracovní dny × smluvní hodiny">Základ: –</span>
         <span id="meta-holidays" class="meta-chip" title="Automaticky načtené státní svátky ČR">Svátky: –</span>
         <span class="meta-hint">Tip: klik na číslo dne změní svátek/víkend</span>
+      </div>
+
+      <div class="kbd-hint" id="kbd-hint">
+        <span class="kbd-hint-label">Klávesnice:</span>
+        <span><kbd>R</kbd> ranní</span>
+        <span><kbd>N</kbd> noční</span>
+        <span><kbd>C</kbd>/<kbd>2</kbd> RN</span>
+        <span><kbd>D</kbd> dovolená</span>
+        <span><kbd>M</kbd> nemoc</span>
+        <span><kbd>Mezera</kbd> smazat a dál</span>
+        <span><kbd>Del</kbd> smazat</span>
+        <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> pohyb</span>
       </div>
     </section>
 

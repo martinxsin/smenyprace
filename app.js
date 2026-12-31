@@ -10,7 +10,6 @@
  */
 
 const STORAGE_KEY = 'smenyprace_v1';
-const SHIFT_CYCLE = ['', 'R', 'N', 'RN', 'D', 'Ne'];
 const ROTATION_8 = ['R', 'R', 'N', 'N', '', '', '', ''];
 
 /**
@@ -389,7 +388,8 @@ function inferNextMonthShifts(prevMonthData, employees, nextCalOrDays) {
 
 let state = null;
 let viewMode = 'hours'; // 'hours' | 'shifts'
-let activeTool = 'cycle'; // 'cycle' | 'R' | 'N' | 'RN' | 'D' | 'Ne' | ''
+let activeTool = 'keyboard'; // 'keyboard' | 'R' | 'N' | 'RN' | 'D' | 'Ne' | ''
+let selectedCell = null; // { empId, day }
 let isDragging = false;
 let dragEmpId = null;
 let saveTimer = null;
@@ -473,12 +473,16 @@ function ensureMonthExists(year, monthIndex, continueRotation = false) {
  * ============================================================================ */
 
 function renderAll() {
+  const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+  const hadShiftFocus = Boolean(activeEl && activeEl.classList && activeEl.classList.contains('shift-cell'));
+
   const monthData = getActiveMonth();
   const stats = calculateMonthStats(monthData, state.employees, state.settings);
 
   renderTopbar(monthData, stats);
   renderTable(monthData, stats);
   renderSummary(stats);
+  applySelectedCellVisual(hadShiftFocus);
 }
 
 function renderTopbar(monthData, stats) {
@@ -786,17 +790,10 @@ function setCellShift(empId, day, value) {
 }
 
 function applyToolToCell(td) {
+  if (activeTool === 'keyboard') return;
   const empId = td.dataset.emp;
   const day = Number(td.dataset.day);
-  const monthData = getActiveMonth();
-  const current = (monthData.shifts[empId] && monthData.shifts[empId][day]) || '';
-
-  if (activeTool === 'cycle') {
-    const nextIdx = (SHIFT_CYCLE.indexOf(current) + 1) % SHIFT_CYCLE.length;
-    setCellShift(empId, day, SHIFT_CYCLE[nextIdx]);
-  } else {
-    setCellShift(empId, day, activeTool);
-  }
+  setCellShift(empId, day, activeTool);
 }
 
 function toggleDayOverride(day) {
@@ -1024,12 +1021,63 @@ function startNoteHeaderEdit(th) {
   input.addEventListener('blur', commit);
 }
 
-function focusCell(empIdx, day) {
+function getValidSelectedCell() {
+  if (!selectedCell || !state) return null;
   const ordered = getOrderedEmployees(state.employees);
-  const emp = ordered[empIdx];
-  if (!emp) return;
-  const el = document.querySelector(`.shift-cell[data-emp="${emp.id}"][data-day="${day}"]`);
-  if (el) el.focus();
+  if (!ordered.length) return null;
+  const exists = ordered.some((e) => e.id === selectedCell.empId);
+  if (!exists) return null;
+  const m = getActiveMonth();
+  const daysInMonth = getMonthCalendar(m.year, m.monthIndex).daysInMonth;
+  const day = Math.max(1, Math.min(daysInMonth, Number(selectedCell.day) || 1));
+  selectedCell = { empId: selectedCell.empId, day };
+  return selectedCell;
+}
+
+function applySelectedCellVisual(refocus = false) {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('.shift-cell.cell-selected').forEach((el) => el.classList.remove('cell-selected'));
+
+  if (activeTool !== 'keyboard') return;
+  const valid = getValidSelectedCell();
+  if (!valid) return;
+
+  const el = document.querySelector(`.shift-cell[data-emp="${valid.empId}"][data-day="${valid.day}"]`);
+  if (!el) return;
+  el.classList.add('cell-selected');
+
+  if (refocus && !document.querySelector('dialog[open]')) {
+    const activeEl = document.activeElement;
+    const isInlineEditing = activeEl && activeEl.matches && activeEl.matches('input, textarea, select');
+    if (!isInlineEditing) {
+      el.focus({ preventScroll: true });
+    }
+  }
+}
+
+function selectCell(empId, day, shouldFocus = true) {
+  const m = getActiveMonth();
+  const daysInMonth = getMonthCalendar(m.year, m.monthIndex).daysInMonth;
+  const clampedDay = Math.max(1, Math.min(daysInMonth, Number(day) || 1));
+  selectedCell = { empId, day: clampedDay };
+
+  document.querySelectorAll('.shift-cell.cell-selected').forEach((el) => el.classList.remove('cell-selected'));
+  const el = document.querySelector(`.shift-cell[data-emp="${empId}"][data-day="${clampedDay}"]`);
+  if (!el) return;
+
+  if (activeTool === 'keyboard') {
+    el.classList.add('cell-selected');
+  }
+  if (shouldFocus) {
+    el.focus();
+  }
+}
+
+function selectCellByIndex(empIdx, day, shouldFocus = true) {
+  const ordered = getOrderedEmployees(state.employees);
+  if (!ordered.length) return;
+  const idx = Math.max(0, Math.min(ordered.length - 1, empIdx));
+  selectCell(ordered[idx].id, day, shouldFocus);
 }
 
 /* ============================================================================
@@ -1383,10 +1431,23 @@ function initApp() {
   });
 
   // Rychlé zadávací nástroje
+  const kbdHintEl = document.getElementById('kbd-hint');
   document.querySelectorAll('.tool-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeTool = btn.dataset.tool;
       document.querySelectorAll('.tool-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      if (kbdHintEl) kbdHintEl.hidden = activeTool !== 'keyboard';
+
+      if (activeTool === 'keyboard') {
+        const valid = getValidSelectedCell();
+        if (valid) {
+          selectCell(valid.empId, valid.day, true);
+        } else {
+          selectCellByIndex(0, 1, true);
+        }
+      } else {
+        document.querySelectorAll('.shift-cell.cell-selected').forEach((el) => el.classList.remove('cell-selected'));
+      }
     });
   });
 
@@ -1425,18 +1486,33 @@ function initApp() {
     const cell = e.target.closest('.shift-cell');
     if (!cell || e.button !== 0) return;
 
-    applyToolToCell(cell);
-    if (activeTool !== 'cycle') {
-      isDragging = true;
-      dragEmpId = cell.dataset.emp;
+    if (activeTool === 'keyboard') {
+      // V režimu Klávesnice kliknutí buňku pouze vybere (nic nepřepisuje)
+      e.preventDefault();
+      selectCell(cell.dataset.emp, Number(cell.dataset.day), true);
+      return;
     }
+
+    applyToolToCell(cell);
+    isDragging = true;
+    dragEmpId = cell.dataset.emp;
   });
 
   table.addEventListener('mouseover', (e) => {
-    if (!isDragging || activeTool === 'cycle') return;
+    if (!isDragging || activeTool === 'keyboard') return;
     const cell = e.target.closest('.shift-cell');
     if (!cell || cell.dataset.emp !== dragEmpId) return;
     setCellShift(cell.dataset.emp, Number(cell.dataset.day), activeTool);
+  });
+
+  table.addEventListener('focusin', (e) => {
+    const cell = e.target.closest('.shift-cell');
+    if (!cell) return;
+    selectedCell = { empId: cell.dataset.emp, day: Number(cell.dataset.day) };
+    if (activeTool === 'keyboard') {
+      document.querySelectorAll('.shift-cell.cell-selected').forEach((el) => el.classList.remove('cell-selected'));
+      cell.classList.add('cell-selected');
+    }
   });
 
   window.addEventListener('mouseup', () => {
@@ -1445,40 +1521,91 @@ function initApp() {
   });
 
   // Ovládání tabulky z klávesnice
-  table.addEventListener('keydown', (e) => {
-    const cell = e.target.closest('.shift-cell');
-    if (!cell) return;
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.querySelector('dialog[open]')) return;
+    if (e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
 
-    const empId = cell.dataset.emp;
-    const day = Number(cell.dataset.day);
+    let targetCell = e.target && e.target.closest ? e.target.closest('.shift-cell') : null;
+    let empId = null;
+    let day = null;
+
+    if (targetCell) {
+      empId = targetCell.dataset.emp;
+      day = Number(targetCell.dataset.day);
+    } else if (activeTool === 'keyboard' && !(e.target && e.target.closest && e.target.closest('button, a'))) {
+      const valid = getValidSelectedCell();
+      if (valid) {
+        empId = valid.empId;
+        day = valid.day;
+      }
+    }
+
+    if (!empId || !day) return;
+
     const ordered = getOrderedEmployees(state.employees);
     const empIdx = ordered.findIndex((x) => x.id === empId);
+    if (empIdx < 0) return;
     const daysInMonth = getMonthCalendar(getActiveMonth().year, getActiveMonth().monthIndex).daysInMonth;
 
-    if (e.key === 'ArrowRight') { e.preventDefault(); focusCell(empIdx, Math.min(daysInMonth, day + 1)); return; }
-    if (e.key === 'ArrowLeft') { e.preventDefault(); focusCell(empIdx, Math.max(1, day - 1)); return; }
-    if (e.key === 'ArrowDown') { e.preventDefault(); focusCell(Math.min(ordered.length - 1, empIdx + 1), day); return; }
-    if (e.key === 'ArrowUp') { e.preventDefault(); focusCell(Math.max(0, empIdx - 1), day); return; }
+    if (e.key === 'ArrowRight') { e.preventDefault(); selectCellByIndex(empIdx, Math.min(daysInMonth, day + 1), true); return; }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); selectCellByIndex(empIdx, Math.max(1, day - 1), true); return; }
+    if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); selectCellByIndex(Math.min(ordered.length - 1, empIdx + 1), day, true); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); selectCellByIndex(Math.max(0, empIdx - 1), day, true); return; }
+    if (e.key === 'Home') { e.preventDefault(); selectCellByIndex(empIdx, 1, true); return; }
+    if (e.key === 'End') { e.preventDefault(); selectCellByIndex(empIdx, daysInMonth, true); return; }
+
+    if (e.key === 'Tab' && activeTool === 'keyboard') {
+      if (e.shiftKey) {
+        if (day > 1) {
+          e.preventDefault();
+          selectCellByIndex(empIdx, day - 1, true);
+          return;
+        }
+        if (empIdx > 0) {
+          e.preventDefault();
+          selectCellByIndex(empIdx - 1, daysInMonth, true);
+          return;
+        }
+      } else {
+        if (day < daysInMonth) {
+          e.preventDefault();
+          selectCellByIndex(empIdx, day + 1, true);
+          return;
+        }
+        if (empIdx < ordered.length - 1) {
+          e.preventDefault();
+          selectCellByIndex(empIdx + 1, 1, true);
+          return;
+        }
+      }
+      return;
+    }
+
+    const writeAndMove = (val, nextDay) => {
+      e.preventDefault();
+      selectedCell = { empId, day: nextDay };
+      setCellShift(empId, day, val);
+      selectCell(empId, nextDay, true);
+    };
 
     const k = e.key.toLowerCase();
     if (k === 'r') {
-      e.preventDefault();
-      const cur = (getActiveMonth().shifts[empId] && getActiveMonth().shifts[empId][day]) || '';
-      setCellShift(empId, day, cur === 'R' ? 'RN' : 'R');
-      focusCell(empIdx, day);
+      writeAndMove('R', Math.min(daysInMonth, day + 1));
     } else if (k === 'n') {
-      e.preventDefault();
-      const cur = (getActiveMonth().shifts[empId] && getActiveMonth().shifts[empId][day]) || '';
-      setCellShift(empId, day, cur === 'N' ? 'Ne' : 'N');
-      focusCell(empIdx, day);
+      writeAndMove('N', Math.min(daysInMonth, day + 1));
+    } else if (k === 'c' || k === '2' || e.code === 'Digit2' || e.code === 'Numpad2') {
+      writeAndMove('RN', Math.min(daysInMonth, day + 1));
     } else if (k === 'd') {
-      e.preventDefault();
-      setCellShift(empId, day, 'D');
-      focusCell(empIdx, Math.min(daysInMonth, day + 1));
-    } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === ' ') {
-      e.preventDefault();
-      setCellShift(empId, day, '');
-      focusCell(empIdx, day);
+      writeAndMove('D', Math.min(daysInMonth, day + 1));
+    } else if (k === 'm') {
+      writeAndMove('Ne', Math.min(daysInMonth, day + 1));
+    } else if (e.key === ' ') {
+      writeAndMove('', Math.min(daysInMonth, day + 1));
+    } else if (e.key === 'Delete') {
+      writeAndMove('', day);
+    } else if (e.key === 'Backspace') {
+      writeAndMove('', Math.max(1, day - 1));
     }
   });
 
