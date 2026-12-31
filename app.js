@@ -2,9 +2,10 @@
  * Plán služeb – klientská aplikace pro GitHub Pages (100 % ukládání v localStorage).
  *
  * Výpočetní pravidla:
- * - Ranní (R) / RN: přičítá 1 směnu, a pokud je den víkend/svátek, přičítá 1 víkendovou/sváteční směnu.
- * - Noční (N) / RN: přičítá 1 směnu a 1 noční; přechod přes půlnoc na další den (včetně 1. dne
- *   následujícího měsíce) přičítá 1,0 (oba dny víkend/svátek) nebo 0,5 (jeden ze dnů).
+ * - Ranní (R) / RN: přičítá 1 směnu, a pokud je den víkend/svátek, přičítá 1 víkendovou/sváteční směnu (12 h).
+ * - Noční (N) / RN: přičítá 1 směnu a 1 noční; přechod přes půlnoc přičítá 1,0 (12 h, oba dny) nebo 0,5 (6 h, jeden den).
+ * - Svátek 1. v měsíci (např. 1. 1., 1. 5.): část noční směny po půlnoci (0:00–6:00, tedy 6 h) z posledního dne
+ *   předchozího měsíce se započítává až do nového měsíce (pamatuje se a automaticky přenáší).
  * - Typ dne se bere výhradně z kalendáře (víkendy + státní svátky ČR + případný ruční přepis dne),
  *   takže červená nemoc (Ne) nebo žlutá dovolená (D) nikdy nezkresluje výpočet sousední noční směny.
  */
@@ -141,9 +142,29 @@ function shortenName(name) {
 }
 
 /**
- * Výpočet hodin a směn pro celý měsíc (čistá funkce – snadno testovatelná).
+ * Zjistí zaměstnance, kteří měli na poslední den předchozího měsíce noční směnu (N nebo RN).
  */
-function calculateMonthStats(monthData, employees, settings) {
+function extractLastDayNights(prevMonthData, employees) {
+  const map = {};
+  if (!prevMonthData || !prevMonthData.shifts) return map;
+  const prevDays = getMonthCalendar(prevMonthData.year, prevMonthData.monthIndex).daysInMonth;
+  (employees || []).forEach((emp) => {
+    const val = String((prevMonthData.shifts[emp.id] && prevMonthData.shifts[emp.id][prevDays]) || '').trim();
+    if (val === 'N' || val === 'RN') {
+      map[emp.id] = true;
+    }
+  });
+  return map;
+}
+
+/**
+ * Výpočet hodin a směn pro celý měsíc (čistá funkce – snadno testovatelná).
+ * @param {object} monthData
+ * @param {Array} employees
+ * @param {object} settings
+ * @param {object|null} prevMonthData - data předchozího měsíce pro přenos svátku 1. dne z noční z posledního dne
+ */
+function calculateMonthStats(monthData, employees, settings, prevMonthData = null) {
   const cal = getMonthCalendar(monthData.year, monthData.monthIndex, monthData.overrides || {});
   const dayTypes = cal.days.map((d) => d.type);
   dayTypes.push(cal.nextDayType);
@@ -162,6 +183,12 @@ function calculateMonthStats(monthData, employees, settings) {
   // Ve všední den bez svátku jsou na ranní 3 lidé, o víkendech/svátcích a na všech nočních po 2 lidech
   const dailyTargetR = cal.days.map((d) => (!d.isWeekend && !d.isHoliday ? targetWeekdayDay : targetOther));
   const dailyTargetN = cal.days.map(() => targetOther);
+
+  const isDay1Holiday = Boolean(cal.days[0] && (cal.days[0].type === 's' || cal.days[0].type === 'vs'));
+  const hasPrevMonthObj = Boolean(prevMonthData && prevMonthData.shifts);
+  const prevDaysCount = hasPrevMonthObj
+    ? getMonthCalendar(prevMonthData.year, prevMonthData.monthIndex).daysInMonth
+    : 0;
 
   const byEmployee = {};
   const totals = {
@@ -188,6 +215,7 @@ function calculateMonthStats(monthData, employees, settings) {
       const val = String(rowShifts[i + 1] || '').trim();
       if (!val) continue;
 
+      const isLastDay = i === cal.daysInMonth - 1;
       const t0 = dayTypes[i];
       const t1 = dayTypes[i + 1];
       const isW0 = t0 === 'v' || t0 === 'vs';
@@ -208,12 +236,32 @@ function calculateMonthStats(monthData, employees, settings) {
         if (isW0 && isW1) wkCount += 1;
         else if (isW0 || isW1) wkCount += 0.5;
 
-        if (isH0 && isH1) holCount += 1;
-        else if (isH0 || isH1) holCount += 0.5;
+        // Svátek po půlnoci z posledního dne měsíce (např. 31. 12. -> 1. 1., 30. 4. -> 1. 5.)
+        // se počítá až v následujícím měsíci, nikoli v tomto.
+        const nextHolidaySameMonth = !isLastDay && isH1;
+        if (isH0 && nextHolidaySameMonth) holCount += 1;
+        else if (isH0 || nextHolidaySameMonth) holCount += 0.5;
       }
 
       if (val === 'D') dCount++;
       if (val === 'Ne') neCount++;
+    }
+
+    // Pokud je 1. den tohoto měsíce svátek a člověk měl noční poslední den předchozího měsíce,
+    // přičte se mu +6 h (0,5 směny) za svátek (0:00–6:00) do tohoto měsíce.
+    let prevMonthHolidayCarryHours = 0;
+    if (isDay1Holiday) {
+      let hadPrevLastNight = false;
+      if (hasPrevMonthObj) {
+        const prevVal = String((prevMonthData.shifts[emp.id] && prevMonthData.shifts[emp.id][prevDaysCount]) || '').trim();
+        hadPrevLastNight = prevVal === 'N' || prevVal === 'RN';
+      } else if (monthData.prevMonthLastNight && monthData.prevMonthLastNight[emp.id]) {
+        hadPrevLastNight = true;
+      }
+      if (hadPrevLastNight) {
+        holCount += 0.5;
+        prevMonthHolidayCarryHours = Math.round(0.5 * shiftH * 100) / 100;
+      }
     }
 
     const computed = {
@@ -249,6 +297,7 @@ function calculateMonthStats(monthData, employees, settings) {
       hoursWeekend,
       vacationDays,
       sickDays,
+      prevMonthHolidayCarryHours,
       computed,
       overrides: ov,
       isUnderBaseline: hoursTotal > 0 && hoursTotal < baselineHours
@@ -447,22 +496,46 @@ function getActiveMonth() {
   return state.months[state.activeMonthKey];
 }
 
+function getPrevMonthData(monthData) {
+  if (!monthData || !state || !state.months) return null;
+  const prev = getAdjacentMonth(monthData.year, monthData.monthIndex, -1);
+  const prevKey = `${prev.year}-${String(prev.monthIndex + 1).padStart(2, '0')}`;
+  return state.months[prevKey] || null;
+}
+
+function syncNextMonthCarryover(monthData) {
+  if (!monthData || !state || !state.months) return;
+  const next = getAdjacentMonth(monthData.year, monthData.monthIndex, 1);
+  const nextKey = `${next.year}-${String(next.monthIndex + 1).padStart(2, '0')}`;
+  const nextMonth = state.months[nextKey];
+  if (!nextMonth) return;
+  const lastNights = extractLastDayNights(monthData, state.employees);
+  if (Object.keys(lastNights).length > 0) {
+    nextMonth.prevMonthLastNight = lastNights;
+  } else {
+    delete nextMonth.prevMonthLastNight;
+  }
+}
+
 function ensureMonthExists(year, monthIndex, continueRotation = false) {
   const key = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
   if (!state.months[key]) {
     const prev = getAdjacentMonth(year, monthIndex, -1);
     const prevKey = `${prev.year}-${String(prev.monthIndex + 1).padStart(2, '0')}`;
+    const prevMonth = state.months[prevKey] || null;
     const cal = getMonthCalendar(year, monthIndex);
-    const shifts = continueRotation && state.months[prevKey]
-      ? inferNextMonthShifts(state.months[prevKey], state.employees, cal)
+    const shifts = continueRotation && prevMonth
+      ? inferNextMonthShifts(prevMonth, state.employees, cal)
       : {};
+    const prevMonthLastNight = prevMonth ? extractLastDayNights(prevMonth, state.employees) : {};
 
     state.months[key] = {
       year,
       monthIndex,
       updatedAt: formatCzechDate(new Date()),
       overrides: {},
-      shifts
+      shifts,
+      ...(Object.keys(prevMonthLastNight).length > 0 ? { prevMonthLastNight } : {})
     };
   }
   state.activeMonthKey = key;
@@ -479,7 +552,7 @@ function renderAll() {
   const hadShiftFocus = Boolean(activeEl && activeEl.classList && activeEl.classList.contains('shift-cell'));
 
   const monthData = getActiveMonth();
-  const stats = calculateMonthStats(monthData, state.employees, state.settings);
+  const stats = calculateMonthStats(monthData, state.employees, state.settings, getPrevMonthData(monthData));
 
   renderTopbar(monthData, stats);
   renderTable(monthData, stats);
@@ -665,6 +738,9 @@ function renderTable(monthData, stats) {
       if (i === 0 && st.isUnderBaseline) {
         tips.push(`Pod měsíčním základem (${formatNum(stats.baselineHours)} h)`);
       }
+      if (key === 'hoursHoliday' && st.prevMonthHolidayCarryHours > 0) {
+        tips.push(`Včetně +${formatNum(st.prevMonthHolidayCarryHours)} h z noční z posledního dne předchozího měsíce`);
+      }
       if (isManual) {
         tips.push(`Ručně upraveno: ${formatNum(v)} (automatický výpočet: ${formatNum(st.computed[key])})`);
         tips.push('Klikni pro úpravu, vymaž obsah pro návrat k výpočtu');
@@ -798,6 +874,11 @@ function setCellShift(empId, day, value) {
 
   if (clean) monthData.shifts[empId][day] = clean;
   else delete monthData.shifts[empId][day];
+
+  const daysInMonth = getMonthCalendar(monthData.year, monthData.monthIndex).daysInMonth;
+  if (day === daysInMonth) {
+    syncNextMonthCarryover(monthData);
+  }
 
   monthData.updatedAt = formatCzechDate(new Date());
   saveState();
@@ -1165,6 +1246,23 @@ function updateNextMonthPreview() {
     html += `<div style="color:var(--text-muted);margin-top:4px;">Žádné státní svátky v tomto měsíci.</div>`;
   }
 
+  // Pokud 1. den nového měsíce připadá na svátek, ukázat přenos +6 h z noční posledního dne předchozího měsíce
+  if (cal.days[0] && cal.days[0].isHoliday) {
+    const prev = getAdjacentMonth(y, m, -1);
+    const prevKey = `${prev.year}-${String(prev.monthIndex + 1).padStart(2, '0')}`;
+    const prevMonth = state.months[prevKey];
+    if (prevMonth) {
+      const carryMap = extractLastDayNights(prevMonth, state.employees);
+      const carryNames = getOrderedEmployees(state.employees)
+        .filter((e) => carryMap[e.id])
+        .map((e) => escapeHtml(e.name));
+      if (carryNames.length) {
+        const carryH = formatNum(Math.round(0.5 * (Number(state.settings.shiftHours) || 12) * 100) / 100);
+        html += `<div style="color:#15803d;margin-top:6px;">Přenos svátku z noční z posledního dne předchozího měsíce (+${carryH} h): <strong>${carryNames.join(', ')}</strong></div>`;
+      }
+    }
+  }
+
   document.getElementById('next-month-preview').innerHTML = html;
   document.getElementById('btn-create-month-confirm').textContent = exists ? 'Otevřít měsíc' : 'Vytvořit měsíc';
 }
@@ -1172,7 +1270,7 @@ function updateNextMonthPreview() {
 function openReportModal() {
   const monthData = getActiveMonth();
   const ordered = getOrderedEmployees(state.employees);
-  const stats = calculateMonthStats(monthData, ordered, state.settings);
+  const stats = calculateMonthStats(monthData, ordered, state.settings, getPrevMonthData(monthData));
   const trackedCount = ordered.filter((e) => e.tracked).length;
 
   document.getElementById('report-subtitle').textContent =
@@ -1245,7 +1343,7 @@ function openReportModal() {
 function exportReportXlsx() {
   const monthData = getActiveMonth();
   const ordered = getOrderedEmployees(state.employees);
-  const stats = calculateMonthStats(monthData, ordered, state.settings);
+  const stats = calculateMonthStats(monthData, ordered, state.settings, getPrevMonthData(monthData));
   const bytes = buildReportXlsxBytes(monthData, ordered, stats, state.settings);
   downloadFile(
     `vykaz_${stats.cal.monthKey}.xlsx`,
@@ -1257,7 +1355,7 @@ function exportReportXlsx() {
 function exportReportCsv() {
   const monthData = getActiveMonth();
   const ordered = getOrderedEmployees(state.employees);
-  const stats = calculateMonthStats(monthData, ordered, state.settings);
+  const stats = calculateMonthStats(monthData, ordered, state.settings, getPrevMonthData(monthData));
   const sep = ';';
   const rows = [
     ['osobní číslo', 'jméno příjmení', 'ČID/PID', 'poměr', 'hodiny celkem', 'noční', 'SO+NE', 'svátek', 'prémie', 'dovolená', 'PND', '§', 'NV', 'A', 'pes']
