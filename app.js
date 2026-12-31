@@ -437,12 +437,11 @@ function inferNextMonthShifts(prevMonthData, employees, nextCalOrDays) {
 
 let state = null;
 let viewMode = 'hours'; // 'hours' | 'shifts'
-let activeTool = 'keyboard'; // 'keyboard' | 'R' | 'N' | 'RN' | 'D' | 'Ne' | 'cross' | '' | 'color:green' | 'color:red' | 'color:blue' | 'color:'
+let activeTool = 'keyboard'; // 'keyboard' | 'R' | 'N' | 'RN' | 'D' | 'Ne' | 'X' | '' | 'color:green' | 'color:red' | 'color:blue' | 'color:'
 let selectedCell = null; // { empId, day }
 let isDragging = false;
 let dragEmpId = null;
 let dragColorValue = null;
-let dragCrossValue = null;
 let colorMenuCellKey = null;
 let saveTimer = null;
 
@@ -659,18 +658,11 @@ function renderTable(monthData, stats) {
   const orderedEmployees = getOrderedEmployees(state.employees);
   const trackedCount = orderedEmployees.filter((e) => e.tracked).length;
   const cellColors = monthData.cellColors || {};
-  const crossedCells = monthData.crossedCells || {};
   const applyCellHighlight = (td, key) => {
     td.dataset.cellKey = key;
     const hl = cellColors[key];
     if (hl === 'green' || hl === 'red' || hl === 'blue') {
       td.classList.add('cell-hl-' + hl);
-    }
-    if (crossedCells[key]) {
-      td.classList.add('cell-crossed');
-      if (td.classList.contains('shift-cell') && !td.title) {
-        td.title = 'Proškrtnuto – nemůže do práce';
-      }
     }
   };
   let regularIdx = 0;
@@ -718,6 +710,7 @@ function renderTable(monthData, stats) {
       td.dataset.day = d.day;
       td.tabIndex = 0;
       td.textContent = val;
+      if (val === 'X') td.title = 'Nemůže do práce';
       applyCellHighlight(td, `shift:${emp.id}:${d.day}`);
       tr.appendChild(td);
     });
@@ -878,19 +871,10 @@ function setCellShift(empId, day, value) {
   if (!monthData.shifts[empId]) monthData.shifts[empId] = {};
   const clean = String(value || '').trim();
   const prev = monthData.shifts[empId][day] || '';
-  const cellKey = `shift:${empId}:${day}`;
-  const wasCrossed = Boolean(monthData.crossedCells && monthData.crossedCells[cellKey]);
-  if (prev === clean && !wasCrossed) return;
+  if (prev === clean) return;
 
   if (clean) monthData.shifts[empId][day] = clean;
   else delete monthData.shifts[empId][day];
-
-  if (wasCrossed) {
-    delete monthData.crossedCells[cellKey];
-    if (Object.keys(monthData.crossedCells).length === 0) {
-      delete monthData.crossedCells;
-    }
-  }
 
   const daysInMonth = getMonthCalendar(monthData.year, monthData.monthIndex).daysInMonth;
   if (day === daysInMonth) {
@@ -932,46 +916,8 @@ function setCellColor(cellKey, color) {
   renderAll();
 }
 
-function setCellCrossed(cellKey, crossed) {
-  if (!cellKey) return;
-  const monthData = getActiveMonth();
-  const next = Boolean(crossed);
-  const prev = Boolean(monthData.crossedCells && monthData.crossedCells[cellKey]);
-
-  let shiftRemoved = false;
-  if (next && cellKey.startsWith('shift:')) {
-    const parts = cellKey.split(':');
-    const empId = parts[1];
-    const day = Number(parts[2]);
-    if (monthData.shifts && monthData.shifts[empId] && monthData.shifts[empId][day]) {
-      delete monthData.shifts[empId][day];
-      shiftRemoved = true;
-      const daysInMonth = getMonthCalendar(monthData.year, monthData.monthIndex).daysInMonth;
-      if (day === daysInMonth) {
-        syncNextMonthCarryover(monthData);
-      }
-    }
-  }
-
-  if (prev === next && !shiftRemoved) return;
-
-  if (next) {
-    if (!monthData.crossedCells) monthData.crossedCells = {};
-    monthData.crossedCells[cellKey] = true;
-  } else if (monthData.crossedCells) {
-    delete monthData.crossedCells[cellKey];
-    if (Object.keys(monthData.crossedCells).length === 0) {
-      delete monthData.crossedCells;
-    }
-  }
-
-  monthData.updatedAt = formatCzechDate(new Date());
-  saveState();
-  renderAll();
-}
-
 function applyToolToCell(td) {
-  if (activeTool === 'keyboard' || activeTool === 'cross' || isColorTool()) return;
+  if (activeTool === 'keyboard' || isColorTool()) return;
   const empId = td.dataset.emp;
   const day = Number(td.dataset.day);
   setCellShift(empId, day, activeTool);
@@ -1643,7 +1589,7 @@ function initApp() {
       activeTool = btn.dataset.tool;
       document.querySelectorAll('.tool-btn').forEach((b) => b.classList.toggle('active', b === btn));
       if (kbdHintEl) kbdHintEl.hidden = activeTool !== 'keyboard';
-      document.body.classList.toggle('color-paint-mode', isColorTool() || activeTool === 'cross');
+      document.body.classList.toggle('color-paint-mode', isColorTool());
 
       if (activeTool === 'keyboard') {
         const valid = getValidSelectedCell();
@@ -1664,22 +1610,6 @@ function initApp() {
   table.addEventListener('mousedown', (e) => {
     closeColorMenu();
     if (e.target.closest('input.stat-inline-input, input.note-inline-input, input.note-head-input')) return;
-
-    // Režim proškrtnutí funguje na libovolnou buňku v těle tabulky
-    if (activeTool === 'cross' && e.button === 0) {
-      const hlCell = e.target.closest('tbody td[data-cell-key]');
-      if (hlCell) {
-        e.preventDefault();
-        const key = hlCell.dataset.cellKey;
-        const curCrossed = Boolean(getActiveMonth().crossedCells && getActiveMonth().crossedCells[key]);
-        const nextCrossed = !curCrossed;
-        dragCrossValue = nextCrossed;
-        isDragging = true;
-        dragEmpId = null;
-        setCellCrossed(key, nextCrossed);
-        return;
-      }
-    }
 
     // Režim barevného zvýraznění funguje na libovolnou buňku v těle tabulky
     if (isColorTool() && e.button === 0) {
@@ -1741,12 +1671,6 @@ function initApp() {
 
   table.addEventListener('mouseover', (e) => {
     if (!isDragging || activeTool === 'keyboard') return;
-    if (activeTool === 'cross') {
-      const hlCell = e.target.closest('tbody td[data-cell-key]');
-      if (!hlCell) return;
-      setCellCrossed(hlCell.dataset.cellKey, dragCrossValue);
-      return;
-    }
     if (isColorTool()) {
       const hlCell = e.target.closest('tbody td[data-cell-key]');
       if (!hlCell) return;
@@ -1758,7 +1682,7 @@ function initApp() {
     setCellShift(cell.dataset.emp, Number(cell.dataset.day), activeTool);
   });
 
-  // Pravý klik na libovolnou buňku v tabulce -> proškrtnutí nebo barva zvýraznění
+  // Pravý klik na libovolnou buňku v tabulce -> rychlá volba barvy zvýraznění
   table.addEventListener('contextmenu', (e) => {
     if (!colorMenu) return;
     if (e.target.closest('input, textarea, select')) return;
@@ -1767,15 +1691,10 @@ function initApp() {
 
     e.preventDefault();
     colorMenuCellKey = hlCell.dataset.cellKey;
-    const toggleCrossBtn = document.getElementById('menu-toggle-cross');
-    if (toggleCrossBtn) {
-      const isCrossed = Boolean(getActiveMonth().crossedCells && getActiveMonth().crossedCells[colorMenuCellKey]);
-      toggleCrossBtn.innerHTML = `<i class="cross-swatch"></i>${isCrossed ? 'Zrušit proškrtnutí' : 'Proškrtnout'}`;
-    }
     colorMenu.hidden = false;
 
-    const menuW = colorMenu.offsetWidth || 152;
-    const menuH = colorMenu.offsetHeight || 170;
+    const menuW = colorMenu.offsetWidth || 140;
+    const menuH = colorMenu.offsetHeight || 136;
     const x = Math.min(e.clientX, window.innerWidth - menuW - 8);
     const y = Math.min(e.clientY, window.innerHeight - menuH - 8);
     colorMenu.style.left = `${Math.max(8, x)}px`;
@@ -1786,12 +1705,7 @@ function initApp() {
     colorMenu.addEventListener('click', (e) => {
       const btn = e.target.closest('.color-menu-btn');
       if (!btn || !colorMenuCellKey) return;
-      if (btn.dataset.action === 'toggle-cross') {
-        const isCrossed = Boolean(getActiveMonth().crossedCells && getActiveMonth().crossedCells[colorMenuCellKey]);
-        setCellCrossed(colorMenuCellKey, !isCrossed);
-      } else {
-        setCellColor(colorMenuCellKey, btn.dataset.hl);
-      }
+      setCellColor(colorMenuCellKey, btn.dataset.hl);
       closeColorMenu();
     });
 
@@ -1824,7 +1738,6 @@ function initApp() {
     isDragging = false;
     dragEmpId = null;
     dragColorValue = null;
-    dragCrossValue = null;
   });
 
   // Ovládání tabulky z klávesnice
@@ -1908,11 +1821,7 @@ function initApp() {
     } else if (k === 'm') {
       writeAndMove('Ne', Math.min(daysInMonth, day + 1));
     } else if (k === 'x' || e.key === '/') {
-      e.preventDefault();
-      const nextDay = Math.min(daysInMonth, day + 1);
-      selectedCell = { empId, day: nextDay };
-      setCellCrossed(`shift:${empId}:${day}`, true);
-      selectCell(empId, nextDay, true);
+      writeAndMove('X', Math.min(daysInMonth, day + 1));
     } else if (e.key === ' ') {
       writeAndMove('', Math.min(daysInMonth, day + 1));
     } else if (e.key === 'Delete') {

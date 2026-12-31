@@ -381,19 +381,6 @@ html, body {
 .hl-dot-red { background: #fca5a5; }
 .hl-dot-blue { background: #93c5fd; }
 
-.cross-swatch {
-  display: inline-block;
-  width: 11px;
-  height: 11px;
-  border-radius: 3px;
-  border: 1px solid #64748b;
-  background-color: #f8fafc;
-  background-image:
-    linear-gradient(to top left, transparent calc(50% - 0.9px), #334155 50%, transparent calc(50% + 0.9px)),
-    linear-gradient(to top right, transparent calc(50% - 0.9px), #334155 50%, transparent calc(50% + 0.9px));
-  flex-shrink: 0;
-}
-
 .month-meta {
   display: flex;
   flex-wrap: wrap;
@@ -626,6 +613,7 @@ tfoot .col-name {
 }
 .shift-val-D { background: var(--shift-D-bg) !important; color: var(--shift-D-fg); }
 .shift-val-Ne { background: var(--shift-Ne-bg) !important; color: var(--shift-Ne-fg); }
+.shift-val-X { color: #64748b; }
 
 /* Pravé součtové sloupce */
 .col-stat {
@@ -771,17 +759,6 @@ tfoot .col-name {
   color: #1e3a8a !important;
 }
 
-/* Proškrtnuté políčko (např. zaměstnanec nemůže do práce) */
-.schedule-table tbody td.cell-crossed::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(to top left, transparent calc(50% - 1px), rgba(51, 65, 85, 0.85) 50%, transparent calc(50% + 1px)),
-    linear-gradient(to top right, transparent calc(50% - 1px), rgba(51, 65, 85, 0.85) 50%, transparent calc(50% + 1px));
-}
-
 body.color-paint-mode .schedule-table tbody td[data-cell-key] {
   cursor: pointer;
 }
@@ -798,7 +775,7 @@ body.color-paint-mode .schedule-table tbody td[data-cell-key]:hover {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 148px;
+  min-width: 136px;
   padding: 5px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -829,12 +806,6 @@ body.color-paint-mode .schedule-table tbody td[data-cell-key]:hover {
 
 .color-menu-btn:hover {
   background: var(--surface-subtle);
-}
-
-.color-menu-sep {
-  border-top: 1px solid var(--border);
-  margin-top: 2px;
-  padding-top: 7px;
 }
 
 .color-menu-clear {
@@ -948,11 +919,14 @@ body.color-paint-mode .schedule-table tbody td[data-cell-key]:hover {
 .dot-weekend { background: var(--day-weekend); }
 .dot-holiday { background: var(--day-holiday); }
 .dot-both { background: var(--day-both); }
-.dot-crossed {
-  background-color: #ffffff;
-  background-image:
-    linear-gradient(to top left, transparent calc(50% - 0.9px), #334155 50%, transparent calc(50% + 0.9px)),
-    linear-gradient(to top right, transparent calc(50% - 0.9px), #334155 50%, transparent calc(50% + 0.9px));
+.dot-x {
+  background: #ffffff;
+  color: #64748b;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 9px;
+  text-align: center;
 }
 .dot-low { background: var(--staff-low-bg); }
 

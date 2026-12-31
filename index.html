@@ -62,8 +62,8 @@
         <button class="tool-btn" data-tool="RN" title="Malovat Ranní + Noční (24 h)">RN</button>
         <button class="tool-btn shift-pill-D" data-tool="D" title="Malovat Dovolenou (táhni myší přes dny)">D – Dovolená</button>
         <button class="tool-btn shift-pill-Ne" data-tool="Ne" title="Malovat Nemoc (táhni myší přes dny)">Ne – Nemoc</button>
-        <button class="tool-btn hl-btn" data-tool="cross" title="Proškrtnout políčko – nemůže do práce (klikni nebo táhni myší)"><i class="cross-swatch"></i>Proškrtnout</button>
-        <button class="tool-btn" data-tool="" title="Vymazat směnu i proškrtnutí (klikni nebo táhni myší)">Vymazat</button>
+        <button class="tool-btn" data-tool="X" title="Zapsat X – nemůže do práce (klikni nebo táhni myší)">X – Nemůže</button>
+        <button class="tool-btn" data-tool="" title="Vymazat buňky (klikni nebo táhni myší)">Vymazat</button>
 
         <span class="paint-sep" aria-hidden="true"></span>
         <span class="paint-label">Barva:</span>
@@ -76,7 +76,7 @@
       <div class="month-meta">
         <span id="meta-baseline" class="meta-chip" title="Pracovní dny × smluvní hodiny">Základ: –</span>
         <span id="meta-holidays" class="meta-chip" title="Automaticky načtené státní svátky ČR">Svátky: –</span>
-        <span class="meta-hint">Tip: klik na číslo dne změní svátek/víkend · pravý klik = barva / proškrtnutí</span>
+        <span class="meta-hint">Tip: klik na číslo dne změní svátek/víkend · pravý klik na buňku = barva</span>
       </div>
 
       <div class="kbd-hint" id="kbd-hint">
@@ -86,7 +86,7 @@
         <span><kbd>C</kbd>/<kbd>2</kbd> RN</span>
         <span><kbd>D</kbd> dovolená</span>
         <span><kbd>M</kbd> nemoc</span>
-        <span><kbd>X</kbd> proškrtnout</span>
+        <span><kbd>X</kbd> nemůže</span>
         <span><kbd>Mezera</kbd> smazat a dál</span>
         <span><kbd>Del</kbd> smazat</span>
         <span><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> pohyb</span>
@@ -122,7 +122,7 @@
         <span class="legend-item"><i class="dot dot-weekend"></i>Víkend</span>
         <span class="legend-item"><i class="dot dot-holiday"></i>Státní svátek</span>
         <span class="legend-item"><i class="dot dot-both"></i>Víkend + svátek</span>
-        <span class="legend-item"><i class="dot dot-crossed"></i>Nemůže (proškrtnuto)</span>
+        <span class="legend-item"><i class="dot dot-x">X</i>Nemůže do práce</span>
         <span class="legend-item"><i class="dot dot-low"></i>Pod základem / pod obsazením</span>
       </div>
     </footer>
@@ -328,10 +328,9 @@
     </form>
   </dialog>
 
-  <!-- Plovoucí menu pro barevné zvýraznění a proškrtnutí buňky (pravý klik) -->
-  <div id="cell-color-menu" class="cell-color-menu no-print" hidden role="menu" aria-label="Úprava buňky">
-    <button type="button" class="color-menu-btn" data-action="toggle-cross" id="menu-toggle-cross"><i class="cross-swatch"></i>Proškrtnout</button>
-    <button type="button" class="color-menu-btn color-menu-sep" data-hl="green"><i class="hl-dot hl-dot-green"></i>Zelená</button>
+  <!-- Plovoucí menu pro barevné zvýraznění buňky (pravý klik) -->
+  <div id="cell-color-menu" class="cell-color-menu no-print" hidden role="menu" aria-label="Barevné zvýraznění buňky">
+    <button type="button" class="color-menu-btn" data-hl="green"><i class="hl-dot hl-dot-green"></i>Zelená</button>
     <button type="button" class="color-menu-btn" data-hl="red"><i class="hl-dot hl-dot-red"></i>Červená</button>
     <button type="button" class="color-menu-btn" data-hl="blue"><i class="hl-dot hl-dot-blue"></i>Modrá</button>
     <button type="button" class="color-menu-btn color-menu-clear" data-hl="">Bez barvy</button>
