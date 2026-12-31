@@ -388,10 +388,12 @@ function inferNextMonthShifts(prevMonthData, employees, nextCalOrDays) {
 
 let state = null;
 let viewMode = 'hours'; // 'hours' | 'shifts'
-let activeTool = 'keyboard'; // 'keyboard' | 'R' | 'N' | 'RN' | 'D' | 'Ne' | ''
+let activeTool = 'keyboard'; // 'keyboard' | 'R' | 'N' | 'RN' | 'D' | 'Ne' | '' | 'color:green' | 'color:red' | 'color:blue' | 'color:'
 let selectedCell = null; // { empId, day }
 let isDragging = false;
 let dragEmpId = null;
+let dragColorValue = null;
+let colorMenuCellKey = null;
 let saveTimer = null;
 
 function loadState() {
@@ -582,6 +584,14 @@ function renderTable(monthData, stats) {
   tbody.innerHTML = '';
   const orderedEmployees = getOrderedEmployees(state.employees);
   const trackedCount = orderedEmployees.filter((e) => e.tracked).length;
+  const cellColors = monthData.cellColors || {};
+  const applyCellHighlight = (td, key) => {
+    td.dataset.cellKey = key;
+    const hl = cellColors[key];
+    if (hl === 'green' || hl === 'red' || hl === 'blue') {
+      td.classList.add('cell-hl-' + hl);
+    }
+  };
   let regularIdx = 0;
 
   orderedEmployees.forEach((emp) => {
@@ -601,6 +611,7 @@ function renderTable(monthData, stats) {
     const tdCode = document.createElement('td');
     tdCode.className = 'col-code';
     tdCode.textContent = emp.code || '';
+    applyCellHighlight(tdCode, `code:${emp.id}`);
     tr.appendChild(tdCode);
 
     const tdName = document.createElement('td');
@@ -610,6 +621,7 @@ function renderTable(monthData, stats) {
     const duchodLabel = getEmpDuchodType(emp);
     const duchod = duchodLabel ? `<span class="emp-duchod-tag" title="${escapeAttr(duchodLabel)}">${escapeHtml(duchodLabel)}</span>` : '';
     tdName.innerHTML = star + escapeHtml(emp.name) + duchod;
+    applyCellHighlight(tdName, `name:${emp.id}`);
     tr.appendChild(tdName);
 
     const empShifts = (monthData.shifts && monthData.shifts[emp.id]) || {};
@@ -625,6 +637,7 @@ function renderTable(monthData, stats) {
       td.dataset.day = d.day;
       td.tabIndex = 0;
       td.textContent = val;
+      applyCellHighlight(td, `shift:${emp.id}:${d.day}`);
       tr.appendChild(td);
     });
 
@@ -646,6 +659,7 @@ function renderTable(monthData, stats) {
       td.dataset.stat = key;
       td.dataset.val = v;
       td.textContent = formatNum(v);
+      applyCellHighlight(td, `stat:${emp.id}:${i}`);
 
       const tips = [];
       if (i === 0 && st.isUnderBaseline) {
@@ -667,6 +681,7 @@ function renderTable(monthData, stats) {
     tdNote.dataset.emp = emp.id;
     tdNote.textContent = noteText;
     tdNote.title = noteText ? `${noteText}\nKlikni pro úpravu poznámky` : 'Klikni pro přidání poznámky';
+    applyCellHighlight(tdNote, `note:${emp.id}`);
     tr.appendChild(tdNote);
 
     tbody.appendChild(tr);
@@ -789,8 +804,38 @@ function setCellShift(empId, day, value) {
   renderAll();
 }
 
+function isColorTool(tool = activeTool) {
+  return typeof tool === 'string' && tool.startsWith('color:');
+}
+
+function getColorFromTool(tool = activeTool) {
+  return isColorTool(tool) ? tool.slice(6) : '';
+}
+
+function setCellColor(cellKey, color) {
+  if (!cellKey) return;
+  const monthData = getActiveMonth();
+  if (!monthData.cellColors) monthData.cellColors = {};
+  const clean = (color === 'green' || color === 'red' || color === 'blue') ? color : '';
+  const prev = monthData.cellColors[cellKey] || '';
+  if (prev === clean) return;
+
+  if (clean) {
+    monthData.cellColors[cellKey] = clean;
+  } else {
+    delete monthData.cellColors[cellKey];
+    if (Object.keys(monthData.cellColors).length === 0) {
+      delete monthData.cellColors;
+    }
+  }
+
+  monthData.updatedAt = formatCzechDate(new Date());
+  saveState();
+  renderAll();
+}
+
 function applyToolToCell(td) {
-  if (activeTool === 'keyboard') return;
+  if (activeTool === 'keyboard' || isColorTool()) return;
   const empId = td.dataset.emp;
   const day = Number(td.dataset.day);
   setCellShift(empId, day, activeTool);
@@ -1430,13 +1475,22 @@ function initApp() {
     });
   });
 
-  // Rychlé zadávací nástroje
+  // Rychlé zadávací nástroje a barevné zvýraznění
   const kbdHintEl = document.getElementById('kbd-hint');
+  const colorMenu = document.getElementById('cell-color-menu');
+
+  const closeColorMenu = () => {
+    if (colorMenu) colorMenu.hidden = true;
+    colorMenuCellKey = null;
+  };
+
   document.querySelectorAll('.tool-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
+      closeColorMenu();
       activeTool = btn.dataset.tool;
       document.querySelectorAll('.tool-btn').forEach((b) => b.classList.toggle('active', b === btn));
       if (kbdHintEl) kbdHintEl.hidden = activeTool !== 'keyboard';
+      document.body.classList.toggle('color-paint-mode', isColorTool());
 
       if (activeTool === 'keyboard') {
         const valid = getValidSelectedCell();
@@ -1455,7 +1509,25 @@ function initApp() {
   const table = document.getElementById('schedule-table');
 
   table.addEventListener('mousedown', (e) => {
+    closeColorMenu();
     if (e.target.closest('input.stat-inline-input, input.note-inline-input, input.note-head-input')) return;
+
+    // Režim barevného zvýraznění funguje na libovolnou buňku v těle tabulky
+    if (isColorTool() && e.button === 0) {
+      const hlCell = e.target.closest('tbody td[data-cell-key]');
+      if (hlCell) {
+        e.preventDefault();
+        const key = hlCell.dataset.cellKey;
+        const toolColor = getColorFromTool();
+        const curColor = (getActiveMonth().cellColors && getActiveMonth().cellColors[key]) || '';
+        const nextColor = toolColor && curColor === toolColor ? '' : toolColor;
+        dragColorValue = nextColor;
+        isDragging = true;
+        dragEmpId = null;
+        setCellColor(key, nextColor);
+        return;
+      }
+    }
 
     const noteHead = e.target.closest('th.note-head-editable');
     if (noteHead && e.button === 0) {
@@ -1500,10 +1572,58 @@ function initApp() {
 
   table.addEventListener('mouseover', (e) => {
     if (!isDragging || activeTool === 'keyboard') return;
+    if (isColorTool()) {
+      const hlCell = e.target.closest('tbody td[data-cell-key]');
+      if (!hlCell) return;
+      setCellColor(hlCell.dataset.cellKey, dragColorValue);
+      return;
+    }
     const cell = e.target.closest('.shift-cell');
     if (!cell || cell.dataset.emp !== dragEmpId) return;
     setCellShift(cell.dataset.emp, Number(cell.dataset.day), activeTool);
   });
+
+  // Pravý klik na libovolnou buňku v tabulce -> rychlá volba barvy zvýraznění
+  table.addEventListener('contextmenu', (e) => {
+    if (!colorMenu) return;
+    if (e.target.closest('input, textarea, select')) return;
+    const hlCell = e.target.closest('tbody td[data-cell-key]');
+    if (!hlCell) return;
+
+    e.preventDefault();
+    colorMenuCellKey = hlCell.dataset.cellKey;
+    colorMenu.hidden = false;
+
+    const menuW = colorMenu.offsetWidth || 140;
+    const menuH = colorMenu.offsetHeight || 136;
+    const x = Math.min(e.clientX, window.innerWidth - menuW - 8);
+    const y = Math.min(e.clientY, window.innerHeight - menuH - 8);
+    colorMenu.style.left = `${Math.max(8, x)}px`;
+    colorMenu.style.top = `${Math.max(8, y)}px`;
+  });
+
+  if (colorMenu) {
+    colorMenu.addEventListener('click', (e) => {
+      const btn = e.target.closest('.color-menu-btn');
+      if (!btn || !colorMenuCellKey) return;
+      setCellColor(colorMenuCellKey, btn.dataset.hl);
+      closeColorMenu();
+    });
+
+    document.addEventListener('mousedown', (e) => {
+      if (!colorMenu.hidden && !e.target.closest('#cell-color-menu')) {
+        closeColorMenu();
+      }
+    });
+
+    window.addEventListener('scroll', closeColorMenu, true);
+    window.addEventListener('resize', closeColorMenu);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !colorMenu.hidden) {
+        closeColorMenu();
+      }
+    });
+  }
 
   table.addEventListener('focusin', (e) => {
     const cell = e.target.closest('.shift-cell');
@@ -1518,6 +1638,7 @@ function initApp() {
   window.addEventListener('mouseup', () => {
     isDragging = false;
     dragEmpId = null;
+    dragColorValue = null;
   });
 
   // Ovládání tabulky z klávesnice

@@ -57,18 +57,25 @@
       <div class="paint-tools" role="radiogroup" aria-label="Nástroj pro zadávání do buněk">
         <span class="paint-label">Zadávání:</span>
         <button class="tool-btn active" data-tool="keyboard" title="Klikni na buňku a piš směny na klávesnici (R, N, C/2, D, M, Mezera, Šipky)">Klávesnice</button>
-        <button class="tool-btn shift-pill-R" data-tool="R" title="Malovat Ranní (klikni nebo táhni myší)">R – Ranní</button>
-        <button class="tool-btn shift-pill-N" data-tool="N" title="Malovat Noční (klikni nebo táhni myší)">N – Noční</button>
-        <button class="tool-btn shift-pill-RN" data-tool="RN" title="Malovat Ranní + Noční (24 h)">RN</button>
+        <button class="tool-btn" data-tool="R" title="Malovat Ranní (klikni nebo táhni myší)">R – Ranní</button>
+        <button class="tool-btn" data-tool="N" title="Malovat Noční (klikni nebo táhni myší)">N – Noční</button>
+        <button class="tool-btn" data-tool="RN" title="Malovat Ranní + Noční (24 h)">RN</button>
         <button class="tool-btn shift-pill-D" data-tool="D" title="Malovat Dovolenou (táhni myší přes dny)">D – Dovolená</button>
         <button class="tool-btn shift-pill-Ne" data-tool="Ne" title="Malovat Nemoc (táhni myší přes dny)">Ne – Nemoc</button>
         <button class="tool-btn" data-tool="" title="Vymazat buňky (klikni nebo táhni myší)">Vymazat</button>
+
+        <span class="paint-sep" aria-hidden="true"></span>
+        <span class="paint-label">Barva:</span>
+        <button class="tool-btn hl-btn" data-tool="color:green" title="Zvýraznit libovolné políčko zeleně (klikni nebo táhni)"><i class="hl-dot hl-dot-green"></i>Zelená</button>
+        <button class="tool-btn hl-btn" data-tool="color:red" title="Zvýraznit libovolné políčko červeně (klikni nebo táhni)"><i class="hl-dot hl-dot-red"></i>Červená</button>
+        <button class="tool-btn hl-btn" data-tool="color:blue" title="Zvýraznit libovolné políčko modře (klikni nebo táhni)"><i class="hl-dot hl-dot-blue"></i>Modrá</button>
+        <button class="tool-btn" data-tool="color:" title="Odebrat barevné zvýraznění políčka (ponechá text/směnu)">Bez barvy</button>
       </div>
 
       <div class="month-meta">
         <span id="meta-baseline" class="meta-chip" title="Pracovní dny × smluvní hodiny">Základ: –</span>
         <span id="meta-holidays" class="meta-chip" title="Automaticky načtené státní svátky ČR">Svátky: –</span>
-        <span class="meta-hint">Tip: klik na číslo dne změní svátek/víkend</span>
+        <span class="meta-hint">Tip: klik na číslo dne změní svátek/víkend · pravý klik na buňku = barva</span>
       </div>
 
       <div class="kbd-hint" id="kbd-hint">
@@ -317,6 +324,14 @@
       </div>
     </form>
   </dialog>
+
+  <!-- Plovoucí menu pro barevné zvýraznění buňky (pravý klik) -->
+  <div id="cell-color-menu" class="cell-color-menu no-print" hidden role="menu" aria-label="Barevné zvýraznění buňky">
+    <button type="button" class="color-menu-btn" data-hl="green"><i class="hl-dot hl-dot-green"></i>Zelená</button>
+    <button type="button" class="color-menu-btn" data-hl="red"><i class="hl-dot hl-dot-red"></i>Červená</button>
+    <button type="button" class="color-menu-btn" data-hl="blue"><i class="hl-dot hl-dot-blue"></i>Modrá</button>
+    <button type="button" class="color-menu-btn color-menu-clear" data-hl="">Bez barvy</button>
+  </div>
 
   <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-auth-compat.js"></script>

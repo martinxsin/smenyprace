@@ -351,11 +351,35 @@ html, body {
   box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.22);
 }
 
-.shift-pill-R { background: var(--shift-R-bg); color: var(--shift-R-fg); border-color: #fcd34d; }
-.shift-pill-N { background: var(--shift-N-bg); color: var(--shift-N-fg); border-color: #a5b4fc; }
-.shift-pill-RN { background: var(--shift-RN-bg); color: var(--shift-RN-fg); border-color: #5eead4; }
 .shift-pill-D { background: var(--shift-D-bg); color: var(--shift-D-fg); border-color: #fde047; }
 .shift-pill-Ne { background: var(--shift-Ne-bg); color: var(--shift-Ne-fg); border-color: #fca5a5; }
+
+.paint-sep {
+  display: inline-block;
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  margin: 0 4px;
+}
+
+.hl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hl-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.25);
+  flex-shrink: 0;
+}
+
+.hl-dot-green { background: #86efac; }
+.hl-dot-red { background: #fca5a5; }
+.hl-dot-blue { background: #93c5fd; }
 
 .month-meta {
   display: flex;
@@ -582,9 +606,11 @@ tfoot .col-name {
   z-index: 2;
 }
 
-.shift-val-R { background: var(--shift-R-bg) !important; color: var(--shift-R-fg); }
-.shift-val-N { background: var(--shift-N-bg) !important; color: var(--shift-N-fg); }
-.shift-val-RN { background: var(--shift-RN-bg) !important; color: var(--shift-RN-fg); }
+.shift-val-R,
+.shift-val-N,
+.shift-val-RN {
+  color: var(--text);
+}
 .shift-val-D { background: var(--shift-D-bg) !important; color: var(--shift-D-fg); }
 .shift-val-Ne { background: var(--shift-Ne-bg) !important; color: var(--shift-Ne-fg); }
 
@@ -713,6 +739,78 @@ tfoot .col-name {
   padding: 1px 4px;
   margin-left: 4px;
   vertical-align: middle;
+}
+
+/* Ruční barevné zvýraznění libovolného políčka (má přednost před podbarvením dne i směny) */
+.schedule-table tbody td.cell-hl-green {
+  background: #86efac !important;
+  color: #14532d !important;
+}
+
+.schedule-table tbody td.cell-hl-red {
+  background: #fca5a5 !important;
+  color: #7f1d1d !important;
+}
+
+.schedule-table tbody td.cell-hl-blue {
+  background: #93c5fd !important;
+  color: #1e3a8a !important;
+}
+
+body.color-paint-mode .schedule-table tbody td[data-cell-key] {
+  cursor: pointer;
+}
+
+body.color-paint-mode .schedule-table tbody td[data-cell-key]:hover {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  z-index: 2;
+}
+
+/* Plovoucí menu pro pravý klik na buňku */
+.cell-color-menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 136px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+}
+
+.cell-color-menu[hidden] {
+  display: none;
+}
+
+.color-menu-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.color-menu-btn:hover {
+  background: var(--surface-subtle);
+}
+
+.color-menu-clear {
+  border-top: 1px solid var(--border);
+  margin-top: 2px;
+  padding-top: 7px;
+  color: var(--text-muted);
 }
 
 /* Spodní kontrolní řádky obsazenosti */
