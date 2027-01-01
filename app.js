@@ -477,6 +477,7 @@ function inferNextMonthShifts(prevMonthData, employees, nextCalOrDays) {
  * ============================================================================ */
 
 const VAC_MODE_STORAGE_KEY = 'smenyprace_vac_mode';
+const A11Y_MODE_STORAGE_KEY = 'smenyprace_a11y_mode';
 
 let state = null;
 let viewMode = 'hours'; // 'hours' | 'shifts'
@@ -1694,14 +1695,40 @@ function escapeAttr(s) {
  * INICIALIZACE A UDÁLOSTI
  * ============================================================================ */
 
+function applyA11yMode(enabled) {
+  const on = Boolean(enabled);
+  document.body.classList.toggle('a11y-mode', on);
+  const btn = document.getElementById('btn-a11y-mode');
+  if (btn) {
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.textContent = on ? 'A+ Kontrast ✓' : 'A+ Kontrast';
+  }
+}
+
 function initApp() {
   state = loadState();
   try {
     if (localStorage.getItem(VAC_MODE_STORAGE_KEY) === 'hours') {
       vacationViewMode = 'hours';
     }
+    if (localStorage.getItem(A11Y_MODE_STORAGE_KEY) === '1') {
+      applyA11yMode(true);
+    }
   } catch (_) {}
   renderAll();
+
+  // Přepínač režimu pro slabozraké (A+ Kontrast)
+  const btnA11y = document.getElementById('btn-a11y-mode');
+  if (btnA11y) {
+    btnA11y.addEventListener('click', () => {
+      const next = !document.body.classList.contains('a11y-mode');
+      applyA11yMode(next);
+      try {
+        localStorage.setItem(A11Y_MODE_STORAGE_KEY, next ? '1' : '0');
+      } catch (_) {}
+    });
+  }
 
   // Přepínání měsíců
   document.getElementById('month-select').addEventListener('change', (e) => {
